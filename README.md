@@ -71,6 +71,9 @@ Pre-built installers and executables are available on the [**Releases**](https:/
 
 ## Screenshots *(NSFW thumbnails blurred)*
 
+### Home Landing Page (SFW)
+![Home Landing Page](docs/screenshots/home.gif)
+
 ### Posts Explorer
 ![Posts Explorer](docs/screenshots/posts-explorer.png)
 
