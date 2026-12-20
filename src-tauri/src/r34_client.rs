@@ -279,6 +279,44 @@ impl R34Client {
             *s
         };
 
+        let is_valid_post = |p: &R34Post| -> bool {
+            if exclude_ids.contains(&p.id) {
+                return false;
+            }
+            if !blocked.is_empty() {
+                let lower_tags = p.tags.to_lowercase();
+                if lower_tags
+                    .split_whitespace()
+                    .any(|t| blocked.iter().any(|b| b == t))
+                {
+                    return false;
+                }
+            }
+            let url = p.file_url.to_lowercase();
+            match media_filter {
+                "video" => url.ends_with(".mp4") || url.ends_with(".webm"),
+                "gif" => url.ends_with(".gif"),
+                "image" => {
+                    !url.ends_with(".mp4") && !url.ends_with(".webm") && !url.ends_with(".gif")
+                }
+                _ => true,
+            }
+        };
+
+        // Fast path for global random (no tags): O(1) direct primary-key ID lookup across the
+        // entire ~17M catalog instead of slow deep-OFFSET 100-post page queries!
+        if tags.trim().is_empty() && media_filter == "all" {
+            let max_id = (total as u64).max(16_000_000);
+            let probe_ids: Vec<u64> = (0..4)
+                .map(|_| (next_rand(&mut seed) % max_id) + 1)
+                .collect();
+            if let Ok(posts) = self.fetch_posts_by_ids(creds, &probe_ids).await {
+                if let Some(found) = posts.into_iter().find(|p| is_valid_post(p)) {
+                    return Ok(found);
+                }
+            }
+        }
+
         for _ in 0..5 {
             let pid = (next_rand(&mut seed) % max_pages as u64) as u32;
             let batch = self.fetch_single_page(creds, tags, pid, page_size).await?;
@@ -288,29 +326,7 @@ impl R34Client {
 
             let candidates: Vec<R34Post> = batch
                 .into_iter()
-                .filter(|p| !exclude_ids.contains(&p.id))
-                .filter(|p| {
-                    if blocked.is_empty() {
-                        return true;
-                    }
-                    let lower_tags = p.tags.to_lowercase();
-                    !lower_tags
-                        .split_whitespace()
-                        .any(|t| blocked.iter().any(|b| b == t))
-                })
-                .filter(|p| {
-                    let url = p.file_url.to_lowercase();
-                    match media_filter {
-                        "video" => url.ends_with(".mp4") || url.ends_with(".webm"),
-                        "gif" => url.ends_with(".gif"),
-                        "image" => {
-                            !url.ends_with(".mp4")
-                                && !url.ends_with(".webm")
-                                && !url.ends_with(".gif")
-                        }
-                        _ => true,
-                    }
-                })
+                .filter(|p| is_valid_post(p))
                 .collect();
 
             if !candidates.is_empty() {

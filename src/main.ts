@@ -2399,7 +2399,38 @@ function renderAppSettingsSection(container: HTMLElement) {
   });
 }
 
+let prefetchedGlobalRandom: R34Post | null = null;
+let globalRandomPrefetchInFlight: Promise<R34Post | null> | null = null;
+
+function prefetchGlobalRandom(): Promise<R34Post | null> {
+  if (prefetchedGlobalRandom) return Promise.resolve(prefetchedGlobalRandom);
+  if (globalRandomPrefetchInFlight) return globalRandomPrefetchInFlight;
+  globalRandomPrefetchInFlight = (async () => {
+    try {
+      const total = state.homeTotalPosts && state.homeTotalPosts > 0 ? state.homeTotalPosts : 16900000;
+      const post = await invoke<R34Post>("get_random_post", {
+        tags: "",
+        totalCount: total,
+        mediaFilter: "all",
+        excludeIds: [],
+      });
+      prefetchedGlobalRandom = post;
+      if (!isVideoUrl(post.file_url)) {
+        const preload = new Image();
+        preload.src = post.file_url || post.sample_url;
+      }
+      return post;
+    } catch {
+      return null;
+    } finally {
+      globalRandomPrefetchInFlight = null;
+    }
+  })();
+  return globalRandomPrefetchInFlight;
+}
+
 function renderPostsSection(container: HTMLElement) {
+  void prefetchGlobalRandom();
   const visiblePosts = applyClientMediaFilter(state.posts);
 
   container.innerHTML = `
@@ -2626,22 +2657,28 @@ function renderPostsSection(container: HTMLElement) {
   document.getElementById("btn-random-post")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
     if (btn.disabled) return;
+
+    // Instant path: if a random post is already prefetched, open it immediately with 0 ms wait!
+    if (prefetchedGlobalRandom) {
+      const post = prefetchedGlobalRandom;
+      prefetchedGlobalRandom = null;
+      openPreview([post], 0, "", "all", 0, 60);
+      void prefetchGlobalRandom();
+      return;
+    }
+
     btn.disabled = true;
     const origText = btn.textContent || tr("auto_rand");
     btn.textContent = "…";
     try {
-      let total = state.homeTotalPosts;
-      if (!total || total <= 0) {
-        total = await invoke<number>("count_posts", { tags: "" }).catch(() => 200000);
-        state.homeTotalPosts = total;
+      const post = await prefetchGlobalRandom();
+      if (post) {
+        prefetchedGlobalRandom = null;
+        openPreview([post], 0, "", "all", 0, 60);
+        void prefetchGlobalRandom();
+      } else {
+        throw new Error("Unable to fetch a random post.");
       }
-      const post = await invoke<R34Post>("get_random_post", {
-        tags: "",
-        totalCount: total,
-        mediaFilter: "all",
-        excludeIds: [],
-      });
-      openPreview([post], 0, "", "all", 0, 60);
     } catch (err) {
       state.postsError = String(err);
       render();
