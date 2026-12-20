@@ -658,6 +658,58 @@ async function initViewerWindow() {
     return `user:${owner}`;
   };
 
+  let zoomMode: "fit" | "width" | "custom" = "fit";
+  let zoomLevel = 1;
+  let currentViewerPostId: number | null = null;
+  let dragState: {
+    active: boolean;
+    didDrag: boolean;
+    startX: number;
+    startY: number;
+    startScrollL: number;
+    startScrollT: number;
+  } = { active: false, didDrag: false, startX: 0, startY: 0, startScrollL: 0, startScrollT: 0 };
+
+  const applyZoomDom = () => {
+    const mediaEl = document.getElementById("viewer-media");
+    const imgEl = document.getElementById("viewer-img") as HTMLImageElement | null;
+    const readoutBtn = document.getElementById("btn-zoom-reset");
+    const widthBtn = document.getElementById("btn-zoom-width");
+    if (!mediaEl || !imgEl) return;
+
+    mediaEl.classList.remove("zoom-fit", "zoom-width", "zoom-custom", "dragging");
+    if (zoomMode === "fit") {
+      mediaEl.classList.add("zoom-fit");
+      imgEl.style.width = "";
+      if (readoutBtn) readoutBtn.textContent = "Fit";
+    } else if (zoomMode === "width") {
+      mediaEl.classList.add("zoom-width");
+      imgEl.style.width = "";
+      if (readoutBtn) readoutBtn.textContent = "Width";
+    } else {
+      mediaEl.classList.add("zoom-custom");
+      const baseW = mediaEl.clientWidth || 960;
+      imgEl.style.width = `${Math.round(baseW * zoomLevel)}px`;
+      if (readoutBtn) readoutBtn.textContent = `${Math.round(zoomLevel * 100)}%`;
+    }
+
+    if (widthBtn) {
+      widthBtn.classList.toggle("primary", zoomMode === "width");
+    }
+  };
+
+  const adjustZoom = (delta: number) => {
+    if (zoomMode === "fit") {
+      zoomLevel = delta > 0 ? 1.25 : 0.75;
+    } else if (zoomMode === "width") {
+      zoomLevel = Math.min(4, Math.max(0.5, 1 + delta));
+    } else {
+      zoomLevel = Math.min(4, Math.max(0.5, Math.round((zoomLevel + delta) * 100) / 100));
+    }
+    zoomMode = "custom";
+    applyZoomDom();
+  };
+
   const renderViewer = () => {
     clearAutoTimers();
     const post =
@@ -666,8 +718,15 @@ async function initViewerWindow() {
         : null;
 
     if (!post) {
+      currentViewerPostId = null;
       appEl.innerHTML = `<div class="viewer-shell"><div class="card muted">${esc(tr("no_post_selected"))}</div></div>`;
       return;
+    }
+
+    if (currentViewerPostId !== post.id) {
+      currentViewerPostId = post.id;
+      zoomMode = "fit";
+      zoomLevel = 1;
     }
 
     const isVid = isVideoUrl(post.file_url);
@@ -762,13 +821,26 @@ async function initViewerWindow() {
 
         ${state.downloadStatusMsg ? `<div class="alert info">${esc(state.downloadStatusMsg)}</div>` : ""}
 
-        <div class="viewer-media">
+        <div class="viewer-media ${!isVid ? `zoom-${zoomMode}` : ""}" id="viewer-media">
           ${
             isVid
               ? `<video id="viewer-video" src="${esc(post.file_url)}" controls autoplay ${autoPlay ? "" : "loop"}></video>`
-              : `<img src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" />`
+              : `<img id="viewer-img" src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" draggable="false" />`
           }
         </div>
+
+        ${
+          !isVid
+            ? `
+          <div class="viewer-zoom-bar" id="viewer-zoom-bar">
+            <button type="button" id="btn-zoom-out" title="Zoom out (-)">−</button>
+            <button type="button" id="btn-zoom-reset" class="zoom-readout" title="Reset zoom (0)">Fit</button>
+            <button type="button" id="btn-zoom-in" title="Zoom in (+)">+</button>
+            <button type="button" id="btn-zoom-width" title="Fit width / Manga mode (W)">↔</button>
+          </div>
+        `
+            : ""
+        }
 
         <div class="muted" style="margin-bottom:6px;">${esc(tr("click_tag_hint"))}</div>
         <div class="tag-chips">
@@ -876,10 +948,101 @@ async function initViewerWindow() {
       });
     });
 
+    if (!isVid) {
+      applyZoomDom();
+
+      document.getElementById("btn-zoom-out")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        adjustZoom(-0.25);
+      });
+      document.getElementById("btn-zoom-in")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        adjustZoom(0.25);
+      });
+      document.getElementById("btn-zoom-reset")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        zoomMode = "fit";
+        zoomLevel = 1;
+        applyZoomDom();
+      });
+      document.getElementById("btn-zoom-width")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        zoomMode = zoomMode === "width" ? "fit" : "width";
+        zoomLevel = 1;
+        applyZoomDom();
+      });
+
+      const mediaEl = document.getElementById("viewer-media");
+      const imgEl = document.getElementById("viewer-img") as HTMLImageElement | null;
+      if (mediaEl && imgEl) {
+        mediaEl.addEventListener("mousedown", (e) => {
+          if (zoomMode !== "custom" || e.button !== 0) return;
+          dragState = {
+            active: true,
+            didDrag: false,
+            startX: e.clientX,
+            startY: e.clientY,
+            startScrollL: mediaEl.scrollLeft,
+            startScrollT: mediaEl.scrollTop,
+          };
+          mediaEl.classList.add("dragging");
+        });
+
+        imgEl.addEventListener("click", () => {
+          if (dragState.didDrag) {
+            dragState.didDrag = false;
+            return;
+          }
+          if (zoomMode === "fit") {
+            const isTall =
+              imgEl.naturalWidth > 0 && imgEl.naturalHeight / imgEl.naturalWidth >= 1.5;
+            if (isTall) {
+              zoomMode = "width";
+              zoomLevel = 1;
+            } else {
+              zoomMode = "custom";
+              zoomLevel = 1.5;
+            }
+          } else {
+            zoomMode = "fit";
+            zoomLevel = 1;
+          }
+          applyZoomDom();
+        });
+
+        mediaEl.addEventListener(
+          "wheel",
+          (e) => {
+            if (!e.ctrlKey) return;
+            e.preventDefault();
+            adjustZoom(e.deltaY < 0 ? 0.25 : -0.25);
+          },
+          { passive: false }
+        );
+      }
+    }
+
     if (autoPlay) {
       scheduleAutoPlay(isVid);
     }
   };
+
+  window.addEventListener("mousemove", (e) => {
+    if (!dragState.active) return;
+    const mediaEl = document.getElementById("viewer-media");
+    if (!mediaEl) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragState.didDrag = true;
+    mediaEl.scrollLeft = dragState.startScrollL - dx;
+    mediaEl.scrollTop = dragState.startScrollT - dy;
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!dragState.active) return;
+    dragState.active = false;
+    document.getElementById("viewer-media")?.classList.remove("dragging");
+  });
 
   window.addEventListener("click", () => {
     if (autoMenuOpen) {
@@ -918,6 +1081,22 @@ async function initViewerWindow() {
       const p = state.previewList[state.previewIndex];
       invoke("set_viewer_title", { title: `Post #${p.id} — Rust 34` }).catch(() => {});
       renderViewer();
+    } else if (e.key === "+" || e.key === "=") {
+      if (document.getElementById("viewer-img")) adjustZoom(0.25);
+    } else if (e.key === "-") {
+      if (document.getElementById("viewer-img")) adjustZoom(-0.25);
+    } else if (e.key === "0") {
+      if (document.getElementById("viewer-img")) {
+        zoomMode = "fit";
+        zoomLevel = 1;
+        applyZoomDom();
+      }
+    } else if (e.key === "w" || e.key === "W") {
+      if (document.getElementById("viewer-img")) {
+        zoomMode = zoomMode === "width" ? "fit" : "width";
+        zoomLevel = 1;
+        applyZoomDom();
+      }
     }
   });
 

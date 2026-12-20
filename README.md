@@ -34,6 +34,7 @@ Pre-built installers and executables are available on the [**Releases**](https:/
 ### Detached Native Media Viewer
 - Opens posts in an **independent movable, resizable, minimizable native window** (multi-monitor friendly).
 - Full HD image, GIF, and **MP4/WebM video player** with audio and playback controls.
+- **Image Zoom & Manga Mode**: zoom (`50%`–`400%`), **Fit Width** mode (`W` or 1-click on tall strips) for smooth vertical manga/comic reading, `Ctrl + Wheel` zoom, and click-and-drag panning.
 - **Auto-Scroll (Slideshow)** split-control menu:
   - Configurable duration (`3s`, `5s`, `8s`, `10s`, `15s`, `30s`) for images & GIFs.
   - **Smart video handling**: waits for videos to finish playing before advancing.

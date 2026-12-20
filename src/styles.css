@@ -929,6 +929,7 @@ label {
 }
 
 .viewer-media {
+  position: relative;
   background: var(--media-bg);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -938,6 +939,7 @@ label {
   min-height: 260px;
   margin-bottom: 14px;
   overflow: hidden;
+  user-select: none;
 }
 
 .viewer-media img,
@@ -945,6 +947,74 @@ label {
   max-width: 100%;
   max-height: 72vh;
   display: block;
+}
+
+.viewer-media.zoom-fit img {
+  cursor: zoom-in;
+}
+
+.viewer-media.zoom-width {
+  display: block;
+  overflow: visible;
+}
+
+.viewer-media.zoom-width img {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: none;
+  margin: 0 auto;
+  cursor: zoom-out;
+}
+
+.viewer-media.zoom-custom {
+  display: block;
+  overflow: auto;
+  max-height: 78vh;
+  text-align: center;
+  cursor: grab;
+}
+
+.viewer-media.zoom-custom.dragging {
+  cursor: grabbing;
+}
+
+.viewer-media.zoom-custom img {
+  max-width: none;
+  max-height: none;
+  height: auto;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+
+.viewer-zoom-bar {
+  position: fixed;
+  right: 28px;
+  bottom: 20px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.viewer-zoom-bar button {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+}
+
+.viewer-zoom-bar .zoom-readout {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
 }
 
 .auto-split-wrap {
