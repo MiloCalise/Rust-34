@@ -17,10 +17,10 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.1.4",
+          "version": "0.1.5",
           "date": "2026-12-20",
-          "localizedDescription": "iOS support with mobile bottom nav & touch viewer, per-account Collections with quick ★ save & R34C1 share/import codes, custom 1-99s Auto-Scroll, and numbered pagination.",
-          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.4/Rust-34_v0.1.4_ios_unsigned.ipa",
+          "localizedDescription": "Instant global Random button, batch Collection Download All, SFW Quick Blur (Boss Key), recent & pinned search tags, next-image preloading, Spacebar pause/play, and Android APK builds.",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.5/Rust-34_v0.1.5_ios_unsigned.ipa",
           "size": 12000000,
           "minOSVersion": "15.0"
         }
