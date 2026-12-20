@@ -11,7 +11,10 @@ use r34_client::R34Client;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use tagger::Wd14Tagger;
+#[cfg(not(mobile))]
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+#[cfg(mobile)]
+use tauri::{AppHandle, Emitter, Manager, State};
 
 struct AppState {
     app_data_dir: PathBuf,
@@ -87,6 +90,11 @@ fn open_url_in_browser(url: &str) -> Result<(), String> {
             .arg(url)
             .spawn()
             .map_err(|e| format!("Ouverture du navigateur: {e}"))?;
+    }
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        let _ = url;
+        return Err("mobile-open-url".into());
     }
     Ok(())
 }
@@ -303,25 +311,34 @@ async fn open_viewer_window(
         *guard = payload.clone();
     }
 
-    if let Some(win) = app.get_webview_window("viewer") {
-        let _ = win.set_title(&title);
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
-        let _ = win.emit("viewer-update", payload);
-        return Ok(());
+    #[cfg(mobile)]
+    {
+        let _ = (&app, &title);
+        return Err("mobile-inline-viewer".into());
     }
 
-    WebviewWindowBuilder::new(&app, "viewer", WebviewUrl::App("index.html?mode=viewer".into()))
-        .title(&title)
-        .inner_size(1060.0, 820.0)
-        .min_inner_size(640.0, 500.0)
-        .resizable(true)
-        .background_color(tauri::window::Color(13, 15, 20, 255))
-        .build()
-        .map_err(|e| format!("Ouverture fenêtre lecteur: {e}"))?;
+    #[cfg(not(mobile))]
+    {
+        if let Some(win) = app.get_webview_window("viewer") {
+            let _ = win.set_title(&title);
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+            let _ = win.emit("viewer-update", payload);
+            return Ok(());
+        }
 
-    Ok(())
+        WebviewWindowBuilder::new(&app, "viewer", WebviewUrl::App("index.html?mode=viewer".into()))
+            .title(&title)
+            .inner_size(1060.0, 820.0)
+            .min_inner_size(640.0, 500.0)
+            .resizable(true)
+            .background_color(tauri::window::Color(13, 15, 20, 255))
+            .build()
+            .map_err(|e| format!("Ouverture fenêtre lecteur: {e}"))?;
+
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -335,19 +352,25 @@ async fn get_viewer_state(state: State<'_, AppState>) -> Result<ViewerPayload, S
 
 #[tauri::command]
 async fn set_viewer_title(app: AppHandle, title: String) -> Result<(), String> {
+    #[cfg(not(mobile))]
     if let Some(win) = app.get_webview_window("viewer") {
         let _ = win.set_title(&title);
     }
+    #[cfg(mobile)]
+    let _ = (&app, &title);
     Ok(())
 }
 
 #[tauri::command]
 async fn viewer_search_tag(app: AppHandle, tag: String) -> Result<(), String> {
+    #[cfg(not(mobile))]
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.unminimize();
         let _ = main_win.set_focus();
         let _ = main_win.emit("main-search-tag", tag);
     }
+    #[cfg(mobile)]
+    let _ = app.emit("main-search-tag", tag);
     Ok(())
 }
 
@@ -520,6 +543,13 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from(".r34-desktop-data"));
+            #[cfg(target_os = "ios")]
+            let download_dir = app
+                .path()
+                .document_dir()
+                .map(|d| d.join("Rust-34"))
+                .unwrap_or_else(|_| app_data_dir.join("downloads"));
+            #[cfg(not(target_os = "ios"))]
             let download_dir = app
                 .path()
                 .download_dir()

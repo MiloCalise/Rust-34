@@ -1,0 +1,35 @@
+{
+  "name": "Rust 34",
+  "subtitle": "Fast, local-first Rule34 client built in Rust",
+  "description": "Official AltStore / SideStore / Feather source for Rust 34 — a fast, local-first Rule34 client built with Rust & Tauri v2.",
+  "iconURL": "https://raw.githubusercontent.com/MiloCalise/Rust-34/main/public/rust34-logo.png",
+  "website": "https://github.com/MiloCalise/Rust-34",
+  "tintColor": "#926dff",
+  "apps": [
+    {
+      "name": "Rust 34",
+      "bundleIdentifier": "com.rust34.client",
+      "developerName": "MiloCalise",
+      "subtitle": "Fast, local-first Rule34 client built in Rust.",
+      "localizedDescription": "Browse rule34.xxx with an SFW Home landing page, live tag autocomplete, custom filters, touch swipe viewer, and theme customization. Powered by Rust & Tauri v2.",
+      "iconURL": "https://raw.githubusercontent.com/MiloCalise/Rust-34/main/public/rust34-logo.png",
+      "tintColor": "#926dff",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "0.1.3",
+          "date": "2026-12-20",
+          "localizedDescription": "Initial iOS sideload build with mobile bottom navigation, safe-area layout, and touch swipe viewer.",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.3/Rust-34_v0.1.3_ios_unsigned.ipa",
+          "size": 12000000,
+          "minOSVersion": "15.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}

@@ -1,9 +1,12 @@
 use crate::models::{Credentials, LocalSettings};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use keyring::Entry;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const KEYRING_SERVICE: &str = "com.r34desktop.app";
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const KEYRING_USER: &str = "default_account";
 
 pub fn settings_path(app_data_dir: &Path) -> PathBuf {
@@ -19,6 +22,7 @@ pub fn save_credentials(app_data_dir: &Path, creds: &Credentials) -> Result<(), 
     let serialized =
         serde_json::to_string(creds).map_err(|e| format!("Sérialisation credentials: {e}"))?;
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Ok(entry) = Entry::new(KEYRING_SERVICE, KEYRING_USER) {
         if entry.set_password(&serialized).is_ok() {
             let _ = fs::remove_file(fallback_creds_path(app_data_dir));
@@ -26,7 +30,7 @@ pub fn save_credentials(app_data_dir: &Path, creds: &Credentials) -> Result<(), 
         }
     }
 
-    // Fallback to local file if OS credential store is unavailable
+    // Fallback to local sandboxed file if OS credential store is unavailable (or on mobile)
     let path = fallback_creds_path(app_data_dir);
     fs::write(&path, serialized).map_err(|e| format!("Sauvegarde credentials: {e}"))?;
     #[cfg(unix)]
@@ -38,6 +42,7 @@ pub fn save_credentials(app_data_dir: &Path, creds: &Credentials) -> Result<(), 
 }
 
 pub fn load_credentials(app_data_dir: &Path) -> Option<Credentials> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Ok(entry) = Entry::new(KEYRING_SERVICE, KEYRING_USER) {
         if let Ok(secret) = entry.get_password() {
             if let Ok(creds) = serde_json::from_str::<Credentials>(&secret) {
@@ -56,6 +61,7 @@ pub fn load_credentials(app_data_dir: &Path) -> Option<Credentials> {
 }
 
 pub fn clear_credentials(app_data_dir: &Path) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Ok(entry) = Entry::new(KEYRING_SERVICE, KEYRING_USER) {
         let _ = entry.delete_credential();
     }

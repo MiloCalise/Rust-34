@@ -2,9 +2,9 @@ fn main() {
     println!("cargo:rerun-if-changed=icons/icon.ico");
     println!("cargo:rerun-if-changed=icons/icon.png");
 
-    // Link Apple's clang runtime on macOS so static ort-sys (CoreML) resolves ___isPlatformVersionAtLeast
-    #[cfg(target_os = "macos")]
-    {
+    // Link Apple's clang runtime on macOS targets only (not iOS cross-compilation)
+    // so static ort-sys (CoreML) resolves ___isPlatformVersionAtLeast
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         if let Ok(output) = std::process::Command::new("clang")
             .args(["--print-resource-dir"])
             .output()

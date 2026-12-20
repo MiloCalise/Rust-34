@@ -1,3 +1,5 @@
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod imp {
 use crate::models::{DownloadProgressEvent, PredictedTag, TaggerPrediction, Wd14ModelInfo};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use futures_util::StreamExt;
@@ -349,3 +351,43 @@ fn preprocess_wd14(image_bytes: &[u8]) -> Result<Array4<f32>, String> {
 
     Ok(tensor)
 }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod imp {
+    use crate::models::{TaggerPrediction, Wd14ModelInfo};
+    use std::path::Path;
+    use tauri::AppHandle;
+
+    pub struct Wd14Tagger;
+
+    impl Wd14Tagger {
+        pub fn new(_app_data_dir: &Path) -> Self {
+            Self
+        }
+
+        pub fn list_models(&self) -> Vec<Wd14ModelInfo> {
+            Vec::new()
+        }
+
+        pub async fn download_model(
+            &self,
+            _app: &AppHandle,
+            _model_id: &str,
+        ) -> Result<(), String> {
+            Err("Local WD14 AI models are available on desktop (Windows / macOS / Linux) only.".into())
+        }
+
+        pub fn predict_from_base64(
+            &self,
+            _model_id: &str,
+            _image_base64: &str,
+            _general_threshold: f32,
+            _character_threshold: f32,
+        ) -> Result<TaggerPrediction, String> {
+            Err("Local WD14 AI tagging is available on desktop (Windows / macOS / Linux) only.".into())
+        }
+    }
+}
+
+pub use imp::Wd14Tagger;

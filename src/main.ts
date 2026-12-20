@@ -311,6 +311,16 @@ async function setAppLanguage(lang: Lang) {
   render();
 }
 
+function openExternalWithFallback(
+  cmd: string,
+  fallbackUrl: string,
+  args?: Record<string, unknown>
+) {
+  invoke(cmd, args).catch(() => {
+    window.open(fallbackUrl, "_blank", "noopener,noreferrer");
+  });
+}
+
 function esc(str: string): string {
   return str
     .replace(/&/g, "&amp;")
@@ -1343,7 +1353,7 @@ function wireUpdateModal() {
   document.getElementById("btn-close-update-modal")?.addEventListener("click", close);
   document.getElementById("btn-update-later")?.addEventListener("click", close);
   document.getElementById("btn-download-update")?.addEventListener("click", () => {
-    void invoke("open_release_url", { url: info.release_url });
+    openExternalWithFallback("open_release_url", info.release_url, { url: info.release_url });
     close();
   });
 }
@@ -1630,6 +1640,25 @@ function renderMainShell() {
       </aside>
 
       <main class="main-content" id="main-content"></main>
+
+      <nav class="mobile-bottom-nav" aria-label="Navigation">
+        <button type="button" class="mob-nav-btn ${state.section === "home" ? "active" : ""}" data-nav="home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+          <span>${esc(tr("nav_home"))}</span>
+        </button>
+        <button type="button" class="mob-nav-btn ${state.section === "posts" ? "active" : ""}" data-nav="posts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+          <span>Posts</span>
+        </button>
+        <button type="button" class="mob-nav-btn ${state.section === "account" ? "active" : ""}" data-nav="account">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          <span>Account</span>
+        </button>
+        <button type="button" class="mob-nav-btn ${state.section === "settings" ? "active" : ""}" data-nav="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span>${esc(tr("nav_settings"))}</span>
+        </button>
+      </nav>
     </div>
     ${currentPreview ? renderPreviewModal(currentPreview) : ""}
     ${renderUpdateModal()}
@@ -1945,7 +1974,10 @@ function renderAppSettingsSection(container: HTMLElement) {
         <h2>${esc(tr("nav_settings"))}</h2>
         <div class="muted">${esc(tr("settings_subtitle"))}</div>
       </div>
-      <button id="btn-reset-ui">${esc(tr("reset_settings_btn"))}</button>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button id="btn-reset-ui">${esc(tr("reset_settings_btn"))}</button>
+        <button id="btn-mobile-logout" class="danger mobile-only-btn">${esc(tr("logout"))}</button>
+      </div>
     </div>
 
     ${state.settingsNotice ? `<div class="alert success">${esc(state.settingsNotice)}</div>` : ""}
@@ -2025,6 +2057,17 @@ function renderAppSettingsSection(container: HTMLElement) {
   wireThemeBox();
   wireLangPicker();
 
+  document.getElementById("btn-mobile-logout")?.addEventListener("click", async () => {
+    await invoke("logout");
+    state.auth = null;
+    state.profile = null;
+    state.myPosts = [];
+    state.favorites = [];
+    state.posts = [];
+    state.postsLoadedOnce = false;
+    render();
+  });
+
   document.getElementById("btn-open-dl-dir")?.addEventListener("click", () => {
     void invoke("open_downloads_folder");
   });
@@ -2032,10 +2075,10 @@ function renderAppSettingsSection(container: HTMLElement) {
     void invoke("open_data_folder");
   });
   document.getElementById("btn-report-bug")?.addEventListener("click", () => {
-    void invoke("open_bug_report_page");
+    openExternalWithFallback("open_bug_report_page", "https://github.com/MiloCalise/Rust-34/issues");
   });
   document.getElementById("btn-donate-paypal")?.addEventListener("click", () => {
-    void invoke("open_donate_page");
+    openExternalWithFallback("open_donate_page", "https://paypal.me/milotavares");
   });
   document.getElementById("btn-check-updates")?.addEventListener("click", () => {
     void checkForUpdates(true);
@@ -2993,10 +3036,10 @@ function renderPreviewModal(post: R34Post): string {
 
         ${state.downloadStatusMsg ? `<div class="alert info">${esc(state.downloadStatusMsg)}</div>` : ""}
 
-        <div class="modal-media">
+        <div class="modal-media" id="modal-media-swipe">
           ${
             isVid
-              ? `<video src="${esc(post.file_url)}" controls autoplay loop></video>`
+              ? `<video src="${esc(post.file_url)}" controls playsinline autoplay loop></video>`
               : `<img src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" />`
           }
         </div>
@@ -3021,6 +3064,36 @@ function wirePreviewModal(post: R34Post) {
   document.getElementById("btn-close-modal")?.addEventListener("click", closePreview);
   document.getElementById("btn-prev-preview")?.addEventListener("click", () => stepPreview(-1));
   document.getElementById("btn-next-preview")?.addEventListener("click", () => stepPreview(1));
+
+  // Touch swipe left/right on mobile modal media to navigate between posts
+  const swipeArea = document.getElementById("modal-media-swipe");
+  if (swipeArea) {
+    let touchStartX = 0;
+    let touchStartY = 0;
+    swipeArea.addEventListener(
+      "touchstart",
+      (e) => {
+        if (e.touches.length === 1) {
+          touchStartX = e.touches[0].clientX;
+          touchStartY = e.touches[0].clientY;
+        }
+      },
+      { passive: true }
+    );
+    swipeArea.addEventListener(
+      "touchend",
+      (e) => {
+        if (e.changedTouches.length === 1) {
+          const dx = e.changedTouches[0].clientX - touchStartX;
+          const dy = e.changedTouches[0].clientY - touchStartY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            stepPreview(dx < 0 ? 1 : -1);
+          }
+        }
+      },
+      { passive: true }
+    );
+  }
 
   document.getElementById("btn-download-media")?.addEventListener("click", async () => {
     state.downloadingMedia = true;
