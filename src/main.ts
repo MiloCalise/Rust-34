@@ -19,6 +19,15 @@ type RatingFilter = "all" | "questionable" | "explicit";
 type SortFilter = "recent" | "score_desc" | "score_asc";
 type AiFilter = "on" | "off" | "only";
 
+interface UpdateInfo {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
+  release_name: string;
+  release_notes: string;
+}
+
 interface AppState {
   auth: AuthStatus | null;
   loadingAuth: boolean;
@@ -66,8 +75,12 @@ interface AppState {
   uploadSource: string;
   uploadTitle: string;
   uploadNotice: string;
-  appPaths: [string, string, string] | null;
+  appPaths: [string, string, string, string] | null;
   settingsNotice: string;
+  checkingUpdates: boolean;
+  updateInfo: UpdateInfo | null;
+  updateError: string;
+  showUpdateModal: boolean;
 }
 
 const state: AppState = {
@@ -123,6 +136,10 @@ const state: AppState = {
   uploadNotice: "",
   appPaths: null,
   settingsNotice: "",
+  checkingUpdates: false,
+  updateInfo: null,
+  updateError: "",
+  showUpdateModal: false,
 };
 
 const appEl = document.getElementById("app")!;
@@ -1229,10 +1246,88 @@ async function init() {
 
   render();
 
+  setTimeout(() => {
+    void checkForUpdates(false);
+  }, 1500);
+
   if (state.auth?.logged_in) {
     refreshAccountData();
     await loadPosts();
   }
+}
+
+async function checkForUpdates(manual: boolean) {
+  if (state.checkingUpdates) return;
+  state.checkingUpdates = true;
+  if (manual) {
+    state.updateError = "";
+    render();
+  }
+  try {
+    const info = await invoke<UpdateInfo>("check_for_updates");
+    state.updateInfo = info;
+    state.updateError = "";
+    if (info.update_available) {
+      state.showUpdateModal = true;
+    }
+  } catch (err) {
+    if (manual) {
+      state.updateError = String(err);
+    }
+  } finally {
+    state.checkingUpdates = false;
+    if (manual || state.showUpdateModal || state.section === "settings") {
+      render();
+    }
+  }
+}
+
+function renderUpdateModal(): string {
+  const info = state.updateInfo;
+  if (!state.showUpdateModal || !info || !info.update_available) return "";
+  return `
+    <div class="modal-backdrop" id="update-modal-backdrop">
+      <div class="modal-content update-modal-card">
+        <div class="modal-header">
+          <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+            <span class="brand-mark" style="width:32px; height:32px; flex-shrink:0;">${rust34LogoSvg()}</span>
+            <strong style="font-size:15px;">${esc(tr("update_available_title", { ver: info.latest_version }))}</strong>
+          </div>
+          <button id="btn-close-update-modal" type="button">×</button>
+        </div>
+        <p class="muted" style="margin-bottom:12px;">
+          ${esc(tr("update_available_desc", { cur: info.current_version }))}
+        </p>
+        ${
+          info.release_notes
+            ? `<div class="update-notes-box">${esc(info.release_notes)}</div>`
+            : ""
+        }
+        <div class="update-modal-actions">
+          <button id="btn-update-later" type="button">${esc(tr("update_later_btn"))}</button>
+          <button id="btn-download-update" class="primary" type="button">${esc(tr("download_update_btn"))}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function wireUpdateModal() {
+  const info = state.updateInfo;
+  if (!state.showUpdateModal || !info || !info.update_available) return;
+  const close = () => {
+    state.showUpdateModal = false;
+    render();
+  };
+  document.getElementById("update-modal-backdrop")?.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).id === "update-modal-backdrop") close();
+  });
+  document.getElementById("btn-close-update-modal")?.addEventListener("click", close);
+  document.getElementById("btn-update-later")?.addEventListener("click", close);
+  document.getElementById("btn-download-update")?.addEventListener("click", () => {
+    void invoke("open_release_url", { url: info.release_url });
+    close();
+  });
 }
 
 async function refreshAccountData() {
@@ -1514,6 +1609,7 @@ function renderMainShell() {
       <main class="main-content" id="main-content"></main>
     </div>
     ${currentPreview ? renderPreviewModal(currentPreview) : ""}
+    ${renderUpdateModal()}
   `;
 
   document.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((btn) => {
@@ -1525,7 +1621,7 @@ function renderMainShell() {
         await loadPosts(true);
       } else if (state.section === "settings" && !state.appPaths) {
         try {
-          state.appPaths = await invoke<[string, string, string]>("get_app_paths");
+          state.appPaths = await invoke<[string, string, string, string]>("get_app_paths");
           render();
         } catch {
           // ignore
@@ -1555,6 +1651,7 @@ function renderMainShell() {
   if (currentPreview) {
     wirePreviewModal(currentPreview);
   }
+  wireUpdateModal();
 
   const container = document.getElementById("main-content")!;
   if (state.section === "posts") {
@@ -1569,7 +1666,7 @@ function renderMainShell() {
 }
 
 function renderAppSettingsSection(container: HTMLElement) {
-  const [dlDir, dataDir, osInfo] = state.appPaths || ["…", "…", "…"];
+  const [dlDir, dataDir, osInfo, appVersion] = state.appPaths || ["…", "…", "…", "0.1.2"];
   container.innerHTML = `
     <div class="page-header">
       <div>
@@ -1627,13 +1724,27 @@ function renderAppSettingsSection(container: HTMLElement) {
       </div>
 
       <div class="card">
-        <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px;">
-          <span class="brand-mark" style="width:40px; height:40px;">${rust34LogoSvg()}</span>
-          <div>
-            <h3 style="margin:0;">Rust 34 <span class="muted">v0.1.0</span></h3>
-            <div class="muted">${esc(osInfo)} · Rust + Tauri v2 + ONNX WD14</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <span class="brand-mark" style="width:40px; height:40px;">${rust34LogoSvg()}</span>
+            <div>
+              <h3 style="margin:0;">Rust 34 <span class="muted">v${esc(appVersion)}</span></h3>
+              <div class="muted">${esc(osInfo)} · Rust + Tauri v2 + ONNX WD14</div>
+            </div>
           </div>
+          <button id="btn-check-updates" type="button" ${state.checkingUpdates ? "disabled" : ""}>
+            ${state.checkingUpdates ? esc(tr("checking_updates")) : esc(tr("check_updates_btn"))}
+          </button>
         </div>
+        ${
+          state.updateError
+            ? `<div class="update-status-err">${esc(state.updateError)}</div>`
+            : state.updateInfo
+              ? state.updateInfo.update_available
+                ? `<div class="update-status-avail"><button id="btn-open-update-popup" class="primary" type="button">${esc(tr("update_available_short", { ver: state.updateInfo.latest_version }))}</button></div>`
+                : `<div class="update-status-ok">✓ ${esc(tr("up_to_date", { ver: state.updateInfo.current_version }))}</div>`
+              : ""
+        }
         <p class="muted">${esc(tr("about_desc"))}</p>
       </div>
     </div>
@@ -1654,9 +1765,16 @@ function renderAppSettingsSection(container: HTMLElement) {
   document.getElementById("btn-donate-paypal")?.addEventListener("click", () => {
     void invoke("open_donate_page");
   });
+  document.getElementById("btn-check-updates")?.addEventListener("click", () => {
+    void checkForUpdates(true);
+  });
+  document.getElementById("btn-open-update-popup")?.addEventListener("click", () => {
+    state.showUpdateModal = true;
+    render();
+  });
   document.getElementById("btn-copy-diag")?.addEventListener("click", async () => {
     const diag = [
-      "App: Rust 34 v0.1.0",
+      `App: Rust 34 v${appVersion}`,
       `OS: ${osInfo}`,
       `Language: ${currentLang()}`,
       `Theme: ${state.settings.theme_mode} / ${state.settings.accent_color}`,

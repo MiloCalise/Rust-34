@@ -60,7 +60,7 @@ Pre-built installers and executables are available on the [**Releases**](https:/
 - **Themes**: `System` (follows OS Dark/Light mode in real time), `Dark`, and `Light`.
 - **6 Accent Colors**: Purple *(default)*, Pink, Green, Blue, Amber, Red — synced live across windows.
 - **9 UI Languages** *(tags and technical terms stay in English)*: English *(default)*, Français, 日本語, 中文 (简体), 한국어, Español, Deutsch, Português, Русский.
-- **Local Folders & Diagnostics**: One-click open for `Downloads/Rust-34` and `WD14 models` folders, **Copy System Info** (never includes API keys), and direct **Report a Bug** button.
+- **Local Folders & Diagnostics**: One-click open for `Downloads/Rust-34` and `WD14 models` folders, **Copy System Info** (never includes API keys), direct **Report a Bug** button, and automatic + on-demand **GitHub Releases update checker**.
 
 ---
 

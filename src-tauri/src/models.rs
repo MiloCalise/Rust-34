@@ -152,3 +152,13 @@ pub struct ViewerPayload {
     #[serde(default)]
     pub limit: u32,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_url: String,
+    pub release_name: String,
+    pub release_notes: String,
+}

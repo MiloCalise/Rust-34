@@ -5,7 +5,7 @@ mod tagger;
 
 use models::{
     AccountProfile, AuthStatus, Credentials, LocalSettings, R34Post, TagSuggestion,
-    TaggerPrediction, ViewerPayload, Wd14ModelInfo,
+    TaggerPrediction, UpdateInfo, ViewerPayload, Wd14ModelInfo,
 };
 use r34_client::R34Client;
 use std::path::PathBuf;
@@ -35,11 +35,35 @@ impl AppState {
 // Customize these URLs before publishing your release:
 const BUG_REPORT_URL: &str = "https://github.com/MiloCalise/Rust-34/issues";
 const DONATE_URL: &str = "https://paypal.me/milotavares";
+const RELEASES_API_URL: &str = "https://api.github.com/repos/MiloCalise/Rust-34/releases/latest";
+const RELEASES_PAGE_PREFIX: &str = "https://github.com/MiloCalise/Rust-34/releases";
+
+fn parse_semver(v: &str) -> (u32, u32, u32) {
+    let clean = v.trim().trim_start_matches(['v', 'V']);
+    let mut parts = clean.split('.');
+    let major = parts
+        .next()
+        .and_then(|s| s.split('-').next())
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    let minor = parts
+        .next()
+        .and_then(|s| s.split('-').next())
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    let patch = parts
+        .next()
+        .and_then(|s| s.split('-').next())
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    (major, minor, patch)
+}
 
 fn open_url_in_browser(url: &str) -> Result<(), String> {
     let allowed = url.starts_with("https://rule34.xxx/")
         || url == BUG_REPORT_URL
-        || url == DONATE_URL;
+        || url == DONATE_URL
+        || url.starts_with(RELEASES_PAGE_PREFIX);
     if !allowed {
         return Err("URL externe non autorisée.".into());
     }
@@ -174,12 +198,80 @@ async fn open_data_folder(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn get_app_paths(state: State<'_, AppState>) -> Result<(String, String, String), String> {
+async fn get_app_paths(
+    state: State<'_, AppState>,
+) -> Result<(String, String, String, String), String> {
     Ok((
         state.download_dir.to_string_lossy().to_string(),
         state.app_data_dir.to_string_lossy().to_string(),
         format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH),
+        env!("CARGO_PKG_VERSION").to_string(),
     ))
+}
+
+#[tauri::command]
+async fn check_for_updates() -> Result<UpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .user_agent(format!("Rust-34/{current}"))
+        .build()
+        .map_err(|e| format!("HTTP client error: {e}"))?;
+
+    let resp = http
+        .get(RELEASES_API_URL)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Unable to reach GitHub: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("GitHub API HTTP {}", resp.status()));
+    }
+
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Invalid GitHub response: {e}"))?;
+
+    let tag = json
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&current);
+    let latest = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    let release_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .filter(|u| u.starts_with(RELEASES_PAGE_PREFIX))
+        .unwrap_or(RELEASES_PAGE_PREFIX)
+        .to_string();
+    let release_name = json
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(tag)
+        .to_string();
+    let release_notes = json
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    let update_available = parse_semver(&latest) > parse_semver(&current);
+
+    Ok(UpdateInfo {
+        current_version: current,
+        latest_version: latest,
+        update_available,
+        release_url,
+        release_name,
+        release_notes,
+    })
+}
+
+#[tauri::command]
+async fn open_release_url(url: String) -> Result<(), String> {
+    open_url_in_browser(&url)
 }
 
 #[tauri::command]
@@ -458,6 +550,8 @@ pub fn run() {
             open_downloads_folder,
             open_data_folder,
             get_app_paths,
+            check_for_updates,
+            open_release_url,
             open_viewer_window,
             get_viewer_state,
             set_viewer_title,
