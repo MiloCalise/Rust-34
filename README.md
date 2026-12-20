@@ -13,6 +13,12 @@
 
 ---
 
+## Download
+
+Pre-built installers and executables are available on the [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) page.
+
+---
+
 ## Features
 
 ### Posts Explorer
@@ -49,10 +55,11 @@
 - In-app model downloader from HuggingFace with live progress bar.
 - **Automatic title generation** from detected characters & descriptive tags + live rule34.xxx tag autocomplete + 1-click **Copy tags & open Upload**.
 
-### Themes & 9 Languages
+### Settings, Themes & 9 Languages
 - **Themes**: `System` (follows OS Dark/Light mode in real time), `Dark`, and `Light`.
 - **6 Accent Colors**: Purple *(default)*, Pink, Green, Blue, Amber, Red — synced live across windows.
 - **9 UI Languages** *(tags and technical terms stay in English)*: English *(default)*, Français, 日本語, 中文 (简体), 한국어, Español, Deutsch, Português, Русский.
+- **Local Folders & Diagnostics**: One-click open for `Downloads/Rust-34` and `WD14 models` folders, **Copy System Info** (never includes API keys), and direct **Report a Bug** button.
 
 ---
 
@@ -61,11 +68,14 @@
 ### Posts Explorer
 ![Posts Explorer](docs/screenshots/posts-explorer.png)
 
-### Detached Media Viewer & Auto-Scroll
-![Detached Media Viewer](docs/screenshots/viewer-window.png)
+### My Account
+![My Account](docs/screenshots/my-account.png)
 
 ### Upload & Local WD14 AI Tagger
 ![Upload & WD14 Tagger](docs/screenshots/upload-wd14.png)
+
+### Settings & Customization
+![Settings](docs/screenshots/settings.png)
 
 ---
 
