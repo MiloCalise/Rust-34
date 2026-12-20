@@ -121,3 +121,10 @@ Artifacts are generated in `src-tauri/target/release/bundle/`.
 
 If you enjoy **Rust 34**, you can support development here:
 - [Donate via PayPal](https://paypal.me/milotavares)
+
+---
+
+## Credits
+
+- **Creator & Maintainer**: [@MiloCalise](https://github.com/MiloCalise)
+- **Co-developed with**: **Antigravity** *(Google DeepMind)*
