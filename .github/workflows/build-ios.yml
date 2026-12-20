@@ -69,7 +69,11 @@ jobs:
           import re, sys
           p = sys.argv[1]
           txt = open(p, "r", encoding="utf-8").read()
-          new_txt = re.sub(r'shellScript = "[^"]*xcode-script[^"]*";', 'shellScript = "echo Rust lib prebuilt;";', txt)
+          new_txt = re.sub(
+              r'shellScript = "(?:\\.|[^"\\])*xcode-script(?:\\.|[^"\\])*";',
+              'shellScript = "echo Rust lib prebuilt;";',
+              txt,
+          )
           assert new_txt != txt, "Could not find xcode-script phase in project.pbxproj"
           open(p, "w", encoding="utf-8").write(new_txt)
           print("Patched project.pbxproj successfully")
