@@ -90,6 +90,10 @@ interface AppState {
   collections: PostCollection[];
   activeCollectionId: string | null;
   renamingCollectionId: string | null;
+  collectionNotice: string;
+  collectionError: string;
+  showImportCollection: boolean;
+  importingCollection: boolean;
   previewCollectionMode: boolean;
   previewAutoPlay: boolean;
   previewAutoDelaySec: number;
@@ -162,6 +166,10 @@ const state: AppState = {
   collections: [],
   activeCollectionId: null,
   renamingCollectionId: null,
+  collectionNotice: "",
+  collectionError: "",
+  showImportCollection: false,
+  importingCollection: false,
   previewCollectionMode: false,
   previewAutoPlay: false,
   previewAutoDelaySec: 5,
@@ -3465,6 +3473,66 @@ function handleSelectedFile(file: File) {
   }
 }
 
+function encodeCollectionShareCode(col: PostCollection): string {
+  const cleanName = col.name.replace(/[\r\n]+/g, " ").trim() || "Collection";
+  const idsPart = col.posts.map((p) => p.id.toString(36)).join(",");
+  const raw = `${cleanName}\n${idsPart}`;
+  const bytes = new TextEncoder().encode(raw);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  const b64url = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `R34C1-${b64url}`;
+}
+
+function decodeCollectionShareCode(input: string): { name: string; postIds: number[] } | null {
+  const trimmed = input.trim();
+  if (!trimmed.startsWith("R34C1-")) return null;
+  try {
+    let b64 = trimmed.slice(6).replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4 !== 0) b64 += "=";
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const decoded = new TextDecoder().decode(bytes);
+    const nl = decoded.indexOf("\n");
+    if (nl < 0) return null;
+    const name = decoded.slice(0, nl).trim() || "Imported Collection";
+    const idsStr = decoded.slice(nl + 1).trim();
+    const postIds = idsStr
+      ? idsStr
+          .split(",")
+          .map((s) => parseInt(s, 36))
+          .filter((n) => Number.isFinite(n) && n > 0)
+      : [];
+    return { name, postIds };
+  } catch {
+    return null;
+  }
+}
+
+async function copyShareCodeForCollection(col: PostCollection) {
+  const code = encodeCollectionShareCode(col);
+  try {
+    await navigator.clipboard.writeText(code);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = code;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  state.collectionError = "";
+  state.collectionNotice = tr("collection_share_copied", { count: col.posts.length });
+  render();
+}
+
 function renderCollectionsSection(container: HTMLElement) {
   const activeCol = state.activeCollectionId
     ? state.collections.find((c) => c.id === state.activeCollectionId) || null
@@ -3495,10 +3563,14 @@ function renderCollectionsSection(container: HTMLElement) {
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" id="btn-col-autoscroll" class="primary" ${activeCol.posts.length === 0 ? "disabled" : ""}>${esc(tr("collection_autoscroll"))}</button>
+          <button type="button" id="btn-col-share-active" ${activeCol.posts.length === 0 ? "disabled" : ""}>${esc(tr("collection_share"))}</button>
           <button type="button" id="btn-col-start-rename">${esc(tr("collection_rename"))}</button>
           <button type="button" id="btn-col-delete-active" class="danger">${esc(tr("collection_delete"))}</button>
         </div>
       </div>
+
+      ${state.collectionNotice ? `<div class="alert success">${esc(state.collectionNotice)}</div>` : ""}
+      ${state.collectionError ? `<div class="alert error">${esc(state.collectionError)}</div>` : ""}
 
       ${
         activeCol.posts.length === 0
@@ -3539,6 +3611,10 @@ function renderCollectionsSection(container: HTMLElement) {
       if (activeCol.posts.length > 0) {
         openPreview(activeCol.posts, 0, "", "all", 0, activeCol.posts.length, true, true);
       }
+    });
+
+    document.getElementById("btn-col-share-active")?.addEventListener("click", () => {
+      void copyShareCodeForCollection(activeCol);
     });
 
     document.getElementById("btn-col-start-rename")?.addEventListener("click", () => {
@@ -3604,11 +3680,28 @@ function renderCollectionsSection(container: HTMLElement) {
         <h2>${esc(tr("nav_collections"))}</h2>
         <div class="muted">${esc(tr("collections_subtitle"))}</div>
       </div>
-      <form id="col-create-form" style="display:flex; gap:8px; align-items:center;">
-        <input id="col-create-input" type="text" placeholder="${esc(tr("new_collection_placeholder"))}" style="width:230px;" autocomplete="off" />
-        <button type="submit" class="primary">${esc(tr("create_collection"))}</button>
-      </form>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <form id="col-create-form" style="display:flex; gap:8px; align-items:center;">
+          <input id="col-create-input" type="text" placeholder="${esc(tr("new_collection_placeholder"))}" style="width:210px;" autocomplete="off" />
+          <button type="submit" class="primary">${esc(tr("create_collection"))}</button>
+        </form>
+        <button type="button" id="btn-col-toggle-import">${esc(tr("collection_import"))}</button>
+      </div>
     </div>
+
+    ${state.collectionNotice ? `<div class="alert success">${esc(state.collectionNotice)}</div>` : ""}
+    ${state.collectionError ? `<div class="alert error">${esc(state.collectionError)}</div>` : ""}
+
+    ${
+      state.showImportCollection
+        ? `
+      <form id="col-import-form" class="card" style="margin-bottom:16px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <input id="col-import-input" type="text" placeholder="${esc(tr("collection_import_placeholder"))}" style="flex:1; min-width:220px;" autocomplete="off" ${state.importingCollection ? "disabled" : ""} />
+        <button type="submit" class="primary" ${state.importingCollection ? "disabled" : ""}>${state.importingCollection ? esc(tr("collection_importing")) : esc(tr("collection_import"))}</button>
+      </form>
+    `
+        : ""
+    }
 
     ${
       state.collections.length === 0
@@ -3632,6 +3725,7 @@ function renderCollectionsSection(container: HTMLElement) {
                   <strong class="collection-card-title">${esc(col.name)}</strong>
                   <div class="collection-card-actions">
                     <button type="button" class="primary" data-play-col="${esc(col.id)}" ${col.posts.length === 0 ? "disabled" : ""}>${esc(tr("collection_autoscroll"))}</button>
+                    <button type="button" data-share-col="${esc(col.id)}" ${col.posts.length === 0 ? "disabled" : ""} title="${esc(tr("collection_share"))}">${esc(tr("collection_share"))}</button>
                     <button type="button" class="danger" data-del-col="${esc(col.id)}" title="${esc(tr("collection_delete"))}">×</button>
                   </div>
                 </div>
@@ -3663,6 +3757,57 @@ function renderCollectionsSection(container: HTMLElement) {
       state.activeCollectionId = card.dataset.openCol || null;
       state.renamingCollectionId = null;
       render();
+    });
+  });
+
+  document.getElementById("btn-col-toggle-import")?.addEventListener("click", () => {
+    state.showImportCollection = !state.showImportCollection;
+    state.collectionError = "";
+    state.collectionNotice = "";
+    render();
+    if (state.showImportCollection) {
+      (document.getElementById("col-import-input") as HTMLInputElement | null)?.focus();
+    }
+  });
+
+  document.getElementById("col-import-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = ((document.getElementById("col-import-input") as HTMLInputElement | null)?.value || "").trim();
+    const parsed = decodeCollectionShareCode(raw);
+    if (!parsed) {
+      state.collectionError = tr("collection_import_invalid");
+      state.collectionNotice = "";
+      render();
+      return;
+    }
+    state.importingCollection = true;
+    state.collectionError = "";
+    state.collectionNotice = "";
+    render();
+    try {
+      state.collections = await invoke<PostCollection[]>("import_collection", {
+        name: parsed.name,
+        postIds: parsed.postIds,
+      });
+      const imported = state.collections[0];
+      state.showImportCollection = false;
+      state.collectionNotice = tr("collection_imported_ok", {
+        name: imported?.name || parsed.name,
+        count: imported?.posts.length ?? 0,
+      });
+    } catch (err) {
+      state.collectionError = String(err);
+    } finally {
+      state.importingCollection = false;
+      render();
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-share-col]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const col = state.collections.find((c) => c.id === btn.dataset.shareCol);
+      if (col) void copyShareCodeForCollection(col);
     });
   });
 

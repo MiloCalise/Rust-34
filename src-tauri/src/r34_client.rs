@@ -118,6 +118,64 @@ impl R34Client {
             .map_err(|e| format!("Parsing JSON posts: {e}"))
     }
 
+    pub async fn fetch_posts_by_ids(
+        &self,
+        creds: &Credentials,
+        ids: &[u64],
+    ) -> Result<Vec<R34Post>, String> {
+        use futures_util::stream::{self, StreamExt};
+        use std::collections::{HashMap, HashSet};
+
+        let mut seen = HashSet::new();
+        let unique_ids: Vec<u64> = ids
+            .iter()
+            .copied()
+            .filter(|id| *id > 0 && seen.insert(*id))
+            .take(500)
+            .collect();
+
+        if unique_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let uid_enc = urlencoding::encode(creds.user_id.trim()).into_owned();
+        let key_enc = urlencoding::encode(creds.api_key.trim()).into_owned();
+
+        let fetched: Vec<Option<R34Post>> = stream::iter(unique_ids.iter().copied())
+            .map(|id| {
+                let http = self.http.clone();
+                let url = format!(
+                    "{API_BASE}/index.php?page=dapi&s=post&q=index&json=1&id={id}&user_id={uid_enc}&api_key={key_enc}"
+                );
+                async move {
+                    let resp = http.get(&url).send().await.ok()?;
+                    let body = resp.text().await.ok()?;
+                    let trimmed = body.trim();
+                    if trimmed.is_empty() {
+                        return None;
+                    }
+                    let list = serde_json::from_str::<Vec<R34Post>>(trimmed).ok()?;
+                    list.into_iter().next()
+                }
+            })
+            .buffer_unordered(8)
+            .collect()
+            .await;
+
+        let mut by_id: HashMap<u64, R34Post> = HashMap::new();
+        for post in fetched.into_iter().flatten() {
+            by_id.insert(post.id, post);
+        }
+
+        let mut ordered = Vec::with_capacity(by_id.len());
+        for id in unique_ids {
+            if let Some(post) = by_id.remove(&id) {
+                ordered.push(post);
+            }
+        }
+        Ok(ordered)
+    }
+
     pub async fn fetch_posts_by_tags(
         &self,
         creds: &Credentials,

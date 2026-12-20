@@ -597,6 +597,40 @@ async fn toggle_post_in_collection(
 }
 
 #[tauri::command]
+async fn import_collection(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    post_ids: Vec<u64>,
+) -> Result<Vec<PostCollection>, String> {
+    let creds = state.require_creds()?;
+    let trimmed = name.trim().to_string();
+    let final_name = if trimmed.is_empty() {
+        "Imported Collection".to_string()
+    } else {
+        trimmed
+    };
+    let posts = state.client.fetch_posts_by_ids(&creds, &post_ids).await?;
+    let mut cols = storage::load_collections(&state.app_data_dir, &creds.user_id);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    cols.insert(
+        0,
+        PostCollection {
+            id: format!("col_{now}"),
+            name: final_name,
+            created_at: now / 1000,
+            posts,
+        },
+    );
+    storage::save_collections(&state.app_data_dir, &creds.user_id, &cols)?;
+    let _ = app.emit("collections-updated", &cols);
+    Ok(cols)
+}
+
+#[tauri::command]
 async fn list_wd14_models(state: State<'_, AppState>) -> Result<Vec<Wd14ModelInfo>, String> {
     Ok(state.tagger.list_models())
 }
@@ -698,6 +732,7 @@ pub fn run() {
             rename_collection,
             delete_collection,
             toggle_post_in_collection,
+            import_collection,
             list_wd14_models,
             download_wd14_model,
             run_wd14_tagger,
