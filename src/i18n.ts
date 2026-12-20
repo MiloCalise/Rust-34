@@ -169,6 +169,11 @@ const EN = {
   update_available_short: "Update available: v{ver}",
   download_update_btn: "Download update",
   update_later_btn: "Later",
+  nav_home: "Home",
+  home_subtitle: "Fast, local-first Rule34 client built in Rust.",
+  home_serving: "Serving {count} posts on rule34.xxx",
+  home_loading_count: "Loading live post counter...",
+  home_search_placeholder: "Search tags on rule34.xxx (e.g. 1girl, solo)...",
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -332,6 +337,11 @@ const DICT: Record<Lang, DictMap> = {
     update_available_short: "Mise à jour disponible : v{ver}",
     download_update_btn: "Télécharger la mise à jour",
     update_later_btn: "Plus tard",
+    nav_home: "Accueil",
+    home_subtitle: "Client Rule34 rapide et local-first écrit en Rust.",
+    home_serving: "{count} posts disponibles sur rule34.xxx",
+    home_loading_count: "Chargement du compteur de posts...",
+    home_search_placeholder: "Rechercher des tags sur rule34.xxx (ex: 1girl, solo)...",
   },
   ja: {
     checking_auth: "API接続を確認中...",
@@ -486,6 +496,11 @@ const DICT: Record<Lang, DictMap> = {
     update_available_short: "アップデートあり: v{ver}",
     download_update_btn: "アップデートをダウンロード",
     update_later_btn: "あとで",
+    nav_home: "ホーム",
+    home_subtitle: "Rust 製の高速・ローカルファースト Rule34 クライアント。",
+    home_serving: "rule34.xxx で {count} 件の投稿を公開中",
+    home_loading_count: "投稿数を読み込み中...",
+    home_search_placeholder: "rule34.xxx でタグ検索 (例: 1girl, solo)...",
   },
   zh: {
     checking_auth: "正在检查 API 连接...",
@@ -640,6 +655,11 @@ const DICT: Record<Lang, DictMap> = {
     update_available_short: "有新版本：v{ver}",
     download_update_btn: "下载更新",
     update_later_btn: "稍后",
+    nav_home: "首页",
+    home_subtitle: "使用 Rust 构建的快速、本地优先 Rule34 客户端。",
+    home_serving: "rule34.xxx 当前共有 {count} 个帖子",
+    home_loading_count: "正在加载帖子计数...",
+    home_search_placeholder: "在 rule34.xxx 搜索标签 (例如 1girl, solo)...",
   },
   ko: {
     checking_auth: "API 연결 확인 중...",
@@ -794,6 +814,11 @@ const DICT: Record<Lang, DictMap> = {
     update_available_short: "업데이트 가능: v{ver}",
     download_update_btn: "업데이트 다운로드",
     update_later_btn: "나중에",
+    nav_home: "홈",
+    home_subtitle: "Rust로 제작된 빠르고 로컬 우선 Rule34 클라이언트.",
+    home_serving: "rule34.xxx에서 {count}개의 포스트 제공 중",
+    home_loading_count: "포스트 수 불러오는 중...",
+    home_search_placeholder: "rule34.xxx 태그 검색 (예: 1girl, solo)...",
   },
   es: {
     checking_auth: "Verificando conexión API...",
@@ -948,6 +973,11 @@ const DICT: Record<Lang, DictMap> = {
     update_available_short: "Actualización disponible: v{ver}",
     download_update_btn: "Descargar actualización",
     update_later_btn: "Más tarde",
+    nav_home: "Inicio",
+    home_subtitle: "Cliente Rule34 rápido y local-first construido en Rust.",
+    home_serving: "Sirviendo {count} posts en rule34.xxx",
+    home_loading_count: "Cargando contador de posts...",
+    home_search_placeholder: "Buscar tags en rule34.xxx (ej. 1girl, solo)...",
   },
   de: {
     checking_auth: "API-Verbindung wird geprüft...",
@@ -1102,6 +1132,11 @@ const DICT: Record<Lang, DictMap> = {
     update_available_short: "Update verfügbar: v{ver}",
     download_update_btn: "Update herunterladen",
     update_later_btn: "Später",
+    nav_home: "Start",
+    home_subtitle: "Schneller, lokaler Rule34-Client geschrieben in Rust.",
+    home_serving: "{count} Posts auf rule34.xxx verfügbar",
+    home_loading_count: "Lade Post-Zähler...",
+    home_search_placeholder: "Tags auf rule34.xxx suchen (z.B. 1girl, solo)...",
   },
   pt: {
     checking_auth: "Verificando conexão API...",
@@ -1256,6 +1291,11 @@ const DICT: Record<Lang, DictMap> = {
     update_available_short: "Atualização disponível: v{ver}",
     download_update_btn: "Baixar atualização",
     update_later_btn: "Mais tarde",
+    nav_home: "Início",
+    home_subtitle: "Cliente Rule34 rápido e local-first feito em Rust.",
+    home_serving: "Servindo {count} posts no rule34.xxx",
+    home_loading_count: "Carregando contador de posts...",
+    home_search_placeholder: "Pesquisar tags no rule34.xxx (ex: 1girl, solo)...",
   },
   ru: {
     checking_auth: "Проверка подключения API...",
@@ -1410,6 +1450,11 @@ const DICT: Record<Lang, DictMap> = {
     update_available_short: "Доступно обновление: v{ver}",
     download_update_btn: "Скачать обновление",
     update_later_btn: "Позже",
+    nav_home: "Главная",
+    home_subtitle: "Быстрый локальный Rule34-клиент, написанный на Rust.",
+    home_serving: "Доступно {count} постов на rule34.xxx",
+    home_loading_count: "Загрузка счетчика постов...",
+    home_search_placeholder: "Поиск тегов на rule34.xxx (напр. 1girl, solo)...",
   },
 };
 

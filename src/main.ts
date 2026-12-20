@@ -12,7 +12,7 @@ import type {
   Wd14ModelInfo,
 } from "./types";
 
-type MainSection = "posts" | "account" | "upload" | "settings";
+type MainSection = "home" | "posts" | "account" | "upload" | "settings";
 type AccountTab = "overview" | "my-posts" | "favorites" | "settings";
 type MediaFilter = "all" | "image" | "gif" | "video";
 type RatingFilter = "all" | "questionable" | "explicit";
@@ -81,6 +81,9 @@ interface AppState {
   updateInfo: UpdateInfo | null;
   updateError: string;
   showUpdateModal: boolean;
+  homeTotalPosts: number | null;
+  homeSearchQuery: string;
+  homeAutocomplete: TagSuggestion[];
 }
 
 const state: AppState = {
@@ -88,7 +91,7 @@ const state: AppState = {
   loadingAuth: true,
   loginError: "",
   loginInfo: "",
-  section: "posts",
+  section: "home",
   accountTab: "overview",
   profile: null,
   myPosts: [],
@@ -140,6 +143,9 @@ const state: AppState = {
   updateInfo: null,
   updateError: "",
   showUpdateModal: false,
+  homeTotalPosts: null,
+  homeSearchQuery: "",
+  homeAutocomplete: [],
 };
 
 const appEl = document.getElementById("app")!;
@@ -1252,7 +1258,19 @@ async function init() {
 
   if (state.auth?.logged_in) {
     refreshAccountData();
-    await loadPosts();
+    void loadHomeTotalPosts();
+  }
+}
+
+async function loadHomeTotalPosts() {
+  try {
+    const count = await invoke<number>("count_posts", { tags: "" });
+    if (count > 0) {
+      state.homeTotalPosts = count;
+      if (state.section === "home") render();
+    }
+  } catch {
+    // ignore
   }
 }
 
@@ -1535,10 +1553,11 @@ function renderLoginScreen() {
         creds: { username, user_id, api_key },
       });
       state.auth = auth;
+      state.section = "home";
       state.loginInfo = "";
       render();
       refreshAccountData();
-      await loadPosts(true);
+      void loadHomeTotalPosts();
     } catch (err) {
       state.loginInfo = "";
       state.loginError = String(err);
@@ -1566,6 +1585,10 @@ function renderMainShell() {
         </div>
 
         <nav class="nav">
+          <button class="nav-btn ${state.section === "home" ? "active" : ""}" data-nav="home">
+            <span>${esc(tr("nav_home"))}</span>
+            <span class="badge ok">Hub</span>
+          </button>
           <button class="nav-btn ${state.section === "posts" ? "active" : ""}" data-nav="posts">
             <span>Posts</span>
             <span class="badge ok">API</span>
@@ -1654,7 +1677,9 @@ function renderMainShell() {
   wireUpdateModal();
 
   const container = document.getElementById("main-content")!;
-  if (state.section === "posts") {
+  if (state.section === "home") {
+    renderHomeSection(container);
+  } else if (state.section === "posts") {
     renderPostsSection(container);
   } else if (state.section === "account") {
     renderAccountSection(container);
@@ -1665,8 +1690,255 @@ function renderMainShell() {
   }
 }
 
+interface WaifuCounterSlot {
+  id: string;
+  name: string;
+  signX: number;
+  signY: number;
+  rot: number;
+}
+
+const WAIFU_ROSTER: WaifuCounterSlot[] = [
+  { id: "kaguya", name: "Kaguya Shinomiya", signX: 80.1, signY: 35.0, rot: 2 },
+  { id: "nazuna", name: "Nazuna Nanakusa", signX: 79.7, signY: 54.8, rot: 5 },
+  { id: "mai", name: "Mai Sakurajima", signX: 25.4, signY: 39.3, rot: -1 },
+  { id: "soifon", name: "Soi Fon", signX: 81.1, signY: 73.8, rot: -3 },
+  { id: "misa", name: "Misa Amane", signX: 20.7, signY: 41.8, rot: -5 },
+  { id: "naomi", name: "Naomi Misora", signX: 76.6, signY: 40.7, rot: 1 },
+  { id: "yukino", name: "Yukino Yukinoshita", signX: 79.0, signY: 40.2, rot: 1 },
+  { id: "frieren", name: "Frieren", signX: 50.5, signY: 67.4, rot: 0 },
+  { id: "asuka", name: "Asuka Langley", signX: 77.2, signY: 40.4, rot: 0 },
+  { id: "taiga", name: "Taiga Aisaka", signX: 49.5, signY: 82.1, rot: 0 },
+];
+
+let waifuRosterOffset = 0;
+
+function getWaifuForSlot(slotIndex: number): WaifuCounterSlot {
+  if (slotIndex === 0) return WAIFU_ROSTER[0]; // Kaguya Shinomiya always first!
+  const others = WAIFU_ROSTER.slice(1);
+  return others[(slotIndex - 1 + waifuRosterOffset) % others.length];
+}
+
+function renderWaifuDigitSvg(digit: string, index: number): string {
+  const delay = (index * 0.19).toFixed(2);
+  if (!/^\d$/.test(digit)) {
+    return `<div class="waifu-digit waifu-placeholder" style="animation-delay:${delay}s">–</div>`;
+  }
+  const w = getWaifuForSlot(index);
+  const animClass = `waifu-anim-${index % 4}`;
+  return `
+    <div class="waifu-digit ${animClass}" style="animation-delay:${delay}s" title="${esc(w.name)}">
+      <div class="waifu-sprite-wrap">
+        <img
+          src="/counter/${esc(w.id)}.png"
+          alt="${esc(w.name)}"
+          class="waifu-sprite-img"
+          draggable="false"
+        />
+        <span
+          class="waifu-sign-digit"
+          style="left:${w.signX}%; top:${w.signY}%; transform:translate(-50%, -50%) rotate(${w.rot}deg);"
+        >${esc(digit)}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderHomeSection(container: HTMLElement) {
+  const countStr =
+    state.homeTotalPosts !== null ? String(state.homeTotalPosts) : "--------";
+  const formattedCount =
+    state.homeTotalPosts !== null
+      ? state.homeTotalPosts.toLocaleString(getLocale(currentLang()))
+      : null;
+
+  container.innerHTML = `
+    <div class="home-shell">
+      <div class="home-hero">
+        <div class="home-logo-wrap">
+          <div class="home-logo-glow"></div>
+          <div class="home-logo-mark">${rust34LogoSvg()}</div>
+        </div>
+
+        <h1 class="home-title">Rust 34</h1>
+        <p class="home-subtitle">${esc(tr("home_subtitle"))}</p>
+
+        <div class="home-quick-links">
+          <button type="button" class="home-link-btn" data-home-nav="posts">Posts</button>
+          <span class="home-sep" aria-hidden="true"></span>
+          <button type="button" class="home-link-btn" data-home-nav="account">My Account</button>
+          <span class="home-sep" aria-hidden="true"></span>
+          <button type="button" class="home-link-btn" data-home-nav="upload">Upload &amp; WD14</button>
+        </div>
+
+        <form class="home-search-form" id="home-search-form" autocomplete="off">
+          <div class="autocomplete-wrap" style="flex:1;">
+            <input
+              id="home-search-input"
+              class="search-input-clearable"
+              type="text"
+              placeholder="${esc(tr("home_search_placeholder"))}"
+              value="${esc(state.homeSearchQuery)}"
+              autocomplete="off"
+            />
+            <button
+              type="button"
+              id="btn-clear-home-search"
+              class="search-clear-x"
+              title="${esc(tr("clear_search"))}"
+              aria-label="${esc(tr("clear_search"))}"
+              style="display:${state.homeSearchQuery ? "flex" : "none"};"
+            >×</button>
+            <div id="home-autocomplete-box" class="autocomplete-list" style="display:${state.homeAutocomplete.length ? "block" : "none"};">
+              ${state.homeAutocomplete
+                .map(
+                  (s) => `
+                <div class="autocomplete-item" data-home-ac="${esc(s.value)}">
+                  <span>${esc(s.value)}</span>
+                  <span class="muted">${esc(s.label)}</span>
+                </div>
+              `
+                )
+                .join("")}
+            </div>
+          </div>
+          <button type="submit" class="primary">${esc(tr("search"))}</button>
+        </form>
+
+        <div class="home-counter-label muted">
+          ${
+            formattedCount
+              ? esc(tr("home_serving", { count: formattedCount }))
+              : esc(tr("home_loading_count"))
+          }
+        </div>
+
+        <div class="waifu-counter-row" id="waifu-counter-row" aria-label="${esc(countStr)}" title="Click to rotate waifus">
+          ${countStr
+            .split("")
+            .map((ch, idx) => renderWaifuDigitSvg(ch, idx))
+            .join("")}
+        </div>
+      </div>
+    </div>
+  `;
+
+  if (state.homeTotalPosts === null) {
+    void loadHomeTotalPosts();
+  }
+
+  document.getElementById("waifu-counter-row")?.addEventListener("click", () => {
+    waifuRosterOffset = (waifuRosterOffset + 2) % (WAIFU_ROSTER.length - 1);
+    render();
+  });
+
+  container.querySelectorAll<HTMLButtonElement>("[data-home-nav]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const target = btn.dataset.homeNav as MainSection;
+      state.section = target;
+      render();
+      if (target === "posts" && !state.postsLoadedOnce) {
+        await loadPosts(true);
+      }
+    });
+  });
+
+  const input = document.getElementById("home-search-input") as HTMLInputElement | null;
+  const acBox = document.getElementById("home-autocomplete-box");
+  const clearBtn = document.getElementById("btn-clear-home-search") as HTMLButtonElement | null;
+  let homeAcTimer: number | null = null;
+
+  const wireHomeAcItems = () => {
+    acBox?.querySelectorAll<HTMLElement>("[data-home-ac]").forEach((item) => {
+      item.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const val = item.dataset.homeAc;
+        if (!val || !input) return;
+        const parts = input.value.split(/\s+/);
+        const last = parts[parts.length - 1] || "";
+        const prefix = last.startsWith("-") ? "-" : "";
+        parts[parts.length - 1] = prefix + val;
+        input.value = parts.join(" ") + " ";
+        state.homeSearchQuery = input.value;
+        state.homeAutocomplete = [];
+        if (acBox) acBox.style.display = "none";
+        if (clearBtn) clearBtn.style.display = "flex";
+        input.focus();
+      });
+    });
+  };
+  wireHomeAcItems();
+
+  input?.addEventListener("input", () => {
+    state.homeSearchQuery = input.value;
+    if (clearBtn) clearBtn.style.display = input.value ? "flex" : "none";
+    if (homeAcTimer) window.clearTimeout(homeAcTimer);
+    const tokens = input.value.trimStart().split(/\s+/);
+    const last = tokens[tokens.length - 1] || "";
+    const rawTerm = last.startsWith("-") ? last.slice(1) : last;
+    if (rawTerm.length < 2) {
+      state.homeAutocomplete = [];
+      if (acBox) acBox.style.display = "none";
+      return;
+    }
+    homeAcTimer = window.setTimeout(async () => {
+      try {
+        const res = await invoke<TagSuggestion[]>("autocomplete_tags", { query: rawTerm });
+        state.homeAutocomplete = res.slice(0, 8);
+        if (acBox) {
+          if (state.homeAutocomplete.length) {
+            acBox.innerHTML = state.homeAutocomplete
+              .map(
+                (s) => `
+                <div class="autocomplete-item" data-home-ac="${esc(s.value)}">
+                  <span>${esc(s.value)}</span>
+                  <span class="muted">${esc(s.label)}</span>
+                </div>
+              `
+              )
+              .join("");
+            acBox.style.display = "block";
+            wireHomeAcItems();
+          } else {
+            acBox.style.display = "none";
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 180);
+  });
+
+  input?.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (acBox) acBox.style.display = "none";
+    }, 150);
+  });
+
+  clearBtn?.addEventListener("click", () => {
+    state.homeSearchQuery = "";
+    state.homeAutocomplete = [];
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    clearBtn.style.display = "none";
+    if (acBox) acBox.style.display = "none";
+  });
+
+  document.getElementById("home-search-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = (input?.value || "").trim();
+    state.homeSearchQuery = q;
+    state.homeAutocomplete = [];
+    state.postsQuery = q;
+    state.section = "posts";
+    await loadPosts(true);
+  });
+}
+
 function renderAppSettingsSection(container: HTMLElement) {
-  const [dlDir, dataDir, osInfo, appVersion] = state.appPaths || ["…", "…", "…", "0.1.2"];
+  const [dlDir, dataDir, osInfo, appVersion] = state.appPaths || ["…", "…", "…", "0.1.3"];
   container.innerHTML = `
     <div class="page-header">
       <div>

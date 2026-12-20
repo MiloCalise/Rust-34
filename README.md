@@ -21,6 +21,11 @@ Pre-built installers and executables are available on the [**Releases**](https:/
 
 ## Features
 
+### Home Landing Page (SFW on Launch)
+- Opens on a clean, **SFW Home hub** instead of immediately loading NSFW thumbnails.
+- Centered tag search bar with live `rule34.xxx` autocomplete + quick links.
+- Real-time total post counter with **10 custom animated chibi waifu sprites** (varied poses, zero duplicates, click to rotate roster).
+
 ### Posts Explorer
 - **Multi-tag search with live autocomplete** from `api.rule34.xxx` (including `-tag` exclusions).
 - **Fast filters**:
