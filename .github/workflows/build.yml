@@ -1,4 +1,4 @@
-name: Build Rust 34
+name: Release Rust 34
 
 on:
   workflow_dispatch:
@@ -6,8 +6,11 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  publish-tauri:
     strategy:
       fail-fast: false
       matrix:
@@ -15,6 +18,8 @@ jobs:
           - platform: windows-latest
             args: ""
           - platform: ubuntu-22.04
+            args: ""
+          - platform: macos-latest
             args: ""
 
     runs-on: ${{ matrix.platform }}
@@ -38,9 +43,14 @@ jobs:
       - name: Install frontend dependencies
         run: npm install
 
-      - name: Build Tauri application
+      - name: Build & Publish Tauri Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tagName: v__VERSION__
+          releaseName: "Rust 34 v__VERSION__"
+          releaseBody: "Cross-platform desktop builds for Windows, Linux, and macOS."
+          releaseDraft: false
+          prerelease: false
           args: ${{ matrix.args }}
