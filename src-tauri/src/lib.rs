@@ -4,7 +4,7 @@ mod storage;
 mod tagger;
 
 use models::{
-    AccountProfile, AuthStatus, Credentials, LocalSettings, R34Post, TagSuggestion,
+    AccountProfile, AuthStatus, Credentials, LocalSettings, PostCollection, R34Post, TagSuggestion,
     TaggerPrediction, UpdateInfo, ViewerPayload, Wd14ModelInfo,
 };
 use r34_client::R34Client;
@@ -292,6 +292,8 @@ async fn open_viewer_window(
     media_filter: String,
     page: u32,
     limit: u32,
+    collection_mode: Option<bool>,
+    start_auto: Option<bool>,
 ) -> Result<(), String> {
     let payload = ViewerPayload {
         posts,
@@ -300,6 +302,8 @@ async fn open_viewer_window(
         media_filter,
         page,
         limit,
+        collection_mode: collection_mode.unwrap_or(false),
+        start_auto: start_auto.unwrap_or(false),
     };
     let title = payload
         .posts
@@ -501,6 +505,98 @@ async fn save_settings(
 }
 
 #[tauri::command]
+async fn get_collections(state: State<'_, AppState>) -> Result<Vec<PostCollection>, String> {
+    let creds = state.require_creds()?;
+    Ok(storage::load_collections(&state.app_data_dir, &creds.user_id))
+}
+
+#[tauri::command]
+async fn create_collection(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<Vec<PostCollection>, String> {
+    let creds = state.require_creds()?;
+    let trimmed = name.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("Collection name cannot be empty.".into());
+    }
+    let mut cols = storage::load_collections(&state.app_data_dir, &creds.user_id);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    cols.insert(
+        0,
+        PostCollection {
+            id: format!("col_{now}"),
+            name: trimmed,
+            created_at: now / 1000,
+            posts: Vec::new(),
+        },
+    );
+    storage::save_collections(&state.app_data_dir, &creds.user_id, &cols)?;
+    let _ = app.emit("collections-updated", &cols);
+    Ok(cols)
+}
+
+#[tauri::command]
+async fn rename_collection(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    collection_id: String,
+    name: String,
+) -> Result<Vec<PostCollection>, String> {
+    let creds = state.require_creds()?;
+    let trimmed = name.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("Collection name cannot be empty.".into());
+    }
+    let mut cols = storage::load_collections(&state.app_data_dir, &creds.user_id);
+    if let Some(col) = cols.iter_mut().find(|c| c.id == collection_id) {
+        col.name = trimmed;
+    }
+    storage::save_collections(&state.app_data_dir, &creds.user_id, &cols)?;
+    let _ = app.emit("collections-updated", &cols);
+    Ok(cols)
+}
+
+#[tauri::command]
+async fn delete_collection(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    collection_id: String,
+) -> Result<Vec<PostCollection>, String> {
+    let creds = state.require_creds()?;
+    let mut cols = storage::load_collections(&state.app_data_dir, &creds.user_id);
+    cols.retain(|c| c.id != collection_id);
+    storage::save_collections(&state.app_data_dir, &creds.user_id, &cols)?;
+    let _ = app.emit("collections-updated", &cols);
+    Ok(cols)
+}
+
+#[tauri::command]
+async fn toggle_post_in_collection(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    collection_id: String,
+    post: R34Post,
+) -> Result<Vec<PostCollection>, String> {
+    let creds = state.require_creds()?;
+    let mut cols = storage::load_collections(&state.app_data_dir, &creds.user_id);
+    if let Some(col) = cols.iter_mut().find(|c| c.id == collection_id) {
+        if let Some(pos) = col.posts.iter().position(|p| p.id == post.id) {
+            col.posts.remove(pos);
+        } else {
+            col.posts.insert(0, post);
+        }
+    }
+    storage::save_collections(&state.app_data_dir, &creds.user_id, &cols)?;
+    let _ = app.emit("collections-updated", &cols);
+    Ok(cols)
+}
+
+#[tauri::command]
 async fn list_wd14_models(state: State<'_, AppState>) -> Result<Vec<Wd14ModelInfo>, String> {
     Ok(state.tagger.list_models())
 }
@@ -597,6 +693,11 @@ pub fn run() {
             autocomplete_tags,
             get_settings,
             save_settings,
+            get_collections,
+            create_collection,
+            rename_collection,
+            delete_collection,
+            toggle_post_in_collection,
             list_wd14_models,
             download_wd14_model,
             run_wd14_tagger,

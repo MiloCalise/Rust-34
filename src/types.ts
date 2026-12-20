@@ -83,3 +83,10 @@ export interface TaggerPrediction {
   general_tags: PredictedTag[];
   elapsed_ms: number;
 }
+
+export interface PostCollection {
+  id: string;
+  name: string;
+  created_at: number;
+  posts: R34Post[];
+}

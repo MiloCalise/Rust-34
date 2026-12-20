@@ -151,6 +151,20 @@ pub struct ViewerPayload {
     pub page: u32,
     #[serde(default)]
     pub limit: u32,
+    #[serde(default)]
+    pub collection_mode: bool,
+    #[serde(default)]
+    pub start_auto: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PostCollection {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub posts: Vec<R34Post>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

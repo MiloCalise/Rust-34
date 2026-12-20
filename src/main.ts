@@ -6,13 +6,14 @@ import type {
   AuthStatus,
   DownloadProgressEvent,
   LocalSettings,
+  PostCollection,
   R34Post,
   TaggerPrediction,
   TagSuggestion,
   Wd14ModelInfo,
 } from "./types";
 
-type MainSection = "home" | "posts" | "account" | "upload" | "settings";
+type MainSection = "home" | "posts" | "collections" | "account" | "upload" | "settings";
 type AccountTab = "overview" | "my-posts" | "favorites" | "settings";
 type MediaFilter = "all" | "image" | "gif" | "video";
 type RatingFilter = "all" | "questionable" | "explicit";
@@ -84,6 +85,16 @@ interface AppState {
   homeTotalPosts: number | null;
   homeSearchQuery: string;
   homeAutocomplete: TagSuggestion[];
+  // Collections (per account)
+  collections: PostCollection[];
+  activeCollectionId: string | null;
+  renamingCollectionId: string | null;
+  previewCollectionMode: boolean;
+  previewAutoPlay: boolean;
+  previewAutoDelaySec: number;
+  previewAutoRandom: boolean;
+  previewColMenuOpen: boolean;
+  previewAutoMenuOpen: boolean;
 }
 
 const state: AppState = {
@@ -146,6 +157,15 @@ const state: AppState = {
   homeTotalPosts: null,
   homeSearchQuery: "",
   homeAutocomplete: [],
+  collections: [],
+  activeCollectionId: null,
+  renamingCollectionId: null,
+  previewCollectionMode: false,
+  previewAutoPlay: false,
+  previewAutoDelaySec: 5,
+  previewAutoRandom: false,
+  previewColMenuOpen: false,
+  previewAutoMenuOpen: false,
 };
 
 const appEl = document.getElementById("app")!;
@@ -445,6 +465,9 @@ async function initViewerWindow() {
   let autoRandom = false;
   let autoDelaySec = 5;
   let autoMenuOpen = false;
+  let colMenuOpen = false;
+  let collectionMode = false;
+  let viewerCollections: PostCollection[] = [];
   let autoTimer: number | null = null;
   let autoTick: number | null = null;
   let viewerQuery = "";
@@ -565,6 +588,26 @@ async function initViewerWindow() {
   };
 
   const advanceNext = async () => {
+    if (collectionMode) {
+      if (state.previewList.length <= 1) {
+        autoPlay = false;
+        clearAutoTimers();
+        renderViewer();
+        return;
+      }
+      if (autoRandom) {
+        state.previewIndex = pickLocalFallbackIndex();
+      } else {
+        state.previewIndex = (state.previewIndex + 1) % state.previewList.length;
+      }
+      state.downloadStatusMsg = "";
+      const nextPost = state.previewList[state.previewIndex];
+      seenIds.add(nextPost.id);
+      invoke("set_viewer_title", { title: `Post #${nextPost.id} — Rust 34` }).catch(() => {});
+      renderViewer();
+      return;
+    }
+
     if (autoRandom) {
       let nextPost = prefetchedRandom;
       prefetchedRandom = null;
@@ -630,15 +673,21 @@ async function initViewerWindow() {
   const scheduleAutoPlay = (isVid: boolean) => {
     clearAutoTimers();
     if (!autoPlay) return;
-    if (!autoRandom && !hasMoreSeqPages && state.previewIndex >= state.previewList.length - 1) {
+    if (collectionMode && state.previewList.length <= 1) {
+      autoPlay = false;
+      return;
+    }
+    if (!collectionMode && !autoRandom && !hasMoreSeqPages && state.previewIndex >= state.previewList.length - 1) {
       autoPlay = false;
       return;
     }
 
-    if (autoRandom) {
-      prefetchNextRandom();
-    } else if (state.previewList.length - 1 - state.previewIndex <= 3 && hasMoreSeqPages) {
-      void loadNextSequentialPage();
+    if (!collectionMode) {
+      if (autoRandom) {
+        prefetchNextRandom();
+      } else if (state.previewList.length - 1 - state.previewIndex <= 3 && hasMoreSeqPages) {
+        void loadNextSequentialPage();
+      }
     }
 
     const fillEl = document.getElementById("autoplay-bar-fill");
@@ -764,8 +813,9 @@ async function initViewerWindow() {
 
     const isVid = isVideoUrl(post.file_url);
     const hasPrev = state.previewIndex > 0;
-    const hasNext = state.previewIndex < state.previewList.length - 1 || hasMoreSeqPages;
-    const canAuto = autoPlay || (autoRandom ? state.previewList.length > 0 : hasNext);
+    const hasNext = state.previewIndex < state.previewList.length - 1 || (!collectionMode && hasMoreSeqPages);
+    const canAuto = autoPlay || (collectionMode ? state.previewList.length > 1 : autoRandom ? state.previewList.length > 0 : hasNext);
+    const savedColCount = viewerCollections.filter((c) => c.posts.some((p) => p.id === post.id)).length;
 
     appEl.innerHTML = `
       <div class="viewer-shell">
@@ -839,6 +889,44 @@ async function initViewerWindow() {
                         : esc(tr("auto_video_hint"))
                     }
                   </div>
+                </div>
+              `
+                  : ""
+              }
+            </div>
+            <div class="col-picker-wrap" id="viewer-col-wrap">
+              <button
+                id="btn-viewer-col"
+                class="${savedColCount > 0 ? "primary" : ""}"
+                title="${esc(tr("save_to_collection"))}"
+              >${savedColCount > 0 ? `★ ${savedColCount}` : "☆"}</button>
+              ${
+                colMenuOpen
+                  ? `
+                <div class="col-popover" id="viewer-col-popover">
+                  <div class="auto-popover-title">${esc(tr("save_to_collection"))}</div>
+                  <div class="col-popover-list">
+                    ${
+                      viewerCollections.length
+                        ? viewerCollections
+                            .map((col) => {
+                              const has = col.posts.some((p) => p.id === post.id);
+                              return `
+                                <button type="button" class="col-popover-item ${has ? "active" : ""}" data-toggle-col="${esc(col.id)}">
+                                  <span class="col-check">${has ? "✓" : ""}</span>
+                                  <span class="col-item-name">${esc(col.name)}</span>
+                                  <span class="muted">${col.posts.length}</span>
+                                </button>
+                              `;
+                            })
+                            .join("")
+                        : `<div class="muted" style="font-size:11px; padding:4px 2px;">${esc(tr("collections_empty"))}</div>`
+                    }
+                  </div>
+                  <form class="col-quick-create" id="viewer-col-create-form">
+                    <input id="viewer-col-new-input" type="text" placeholder="${esc(tr("new_collection_placeholder"))}" autocomplete="off" />
+                    <button type="submit" class="primary">+</button>
+                  </form>
                 </div>
               `
                   : ""
@@ -928,7 +1016,57 @@ async function initViewerWindow() {
     document.getElementById("btn-auto-menu")?.addEventListener("click", (e) => {
       e.stopPropagation();
       autoMenuOpen = !autoMenuOpen;
+      colMenuOpen = false;
       renderViewer();
+    });
+
+    document.getElementById("btn-viewer-col")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      colMenuOpen = !colMenuOpen;
+      autoMenuOpen = false;
+      renderViewer();
+    });
+
+    document.getElementById("viewer-col-popover")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>("[data-toggle-col]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const colId = btn.dataset.toggleCol;
+        if (!colId) return;
+        try {
+          viewerCollections = await invoke<PostCollection[]>("toggle_post_in_collection", {
+            collectionId: colId,
+            post,
+          });
+          renderViewer();
+        } catch {
+          // ignore
+        }
+      });
+    });
+
+    document.getElementById("viewer-col-create-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("viewer-col-new-input") as HTMLInputElement | null;
+      const name = (input?.value || "").trim();
+      if (!name) return;
+      try {
+        const cols = await invoke<PostCollection[]>("create_collection", { name });
+        const created = cols[0];
+        if (created) {
+          viewerCollections = await invoke<PostCollection[]>("toggle_post_in_collection", {
+            collectionId: created.id,
+            post,
+          });
+        } else {
+          viewerCollections = cols;
+        }
+        renderViewer();
+      } catch {
+        // ignore
+      }
     });
 
     document.getElementById("auto-popover")?.addEventListener("click", (e) => {
@@ -1078,8 +1216,9 @@ async function initViewerWindow() {
   });
 
   window.addEventListener("click", () => {
-    if (autoMenuOpen) {
+    if (autoMenuOpen || colMenuOpen) {
       autoMenuOpen = false;
+      colMenuOpen = false;
       renderViewer();
     }
   });
@@ -1140,6 +1279,8 @@ async function initViewerWindow() {
     media_filter: string;
     page: number;
     limit: number;
+    collection_mode?: boolean;
+    start_auto?: boolean;
   }>("viewer-update", (ev) => {
     state.previewList = ev.payload.posts;
     state.previewIndex = ev.payload.index;
@@ -1147,7 +1288,11 @@ async function initViewerWindow() {
     viewerMediaFilter = ev.payload.media_filter || "all";
     viewerPage = ev.payload.page ?? 0;
     viewerLimit = ev.payload.limit || 60;
-    hasMoreSeqPages = true;
+    collectionMode = Boolean(ev.payload.collection_mode);
+    hasMoreSeqPages = !collectionMode;
+    autoPlay = Boolean(ev.payload.start_auto) && state.previewList.length > 1;
+    colMenuOpen = false;
+    autoMenuOpen = false;
     seqPageLoading = null;
     totalCatalogCount = null;
     prefetchedRandom = null;
@@ -1157,9 +1302,14 @@ async function initViewerWindow() {
     );
     state.downloadStatusMsg = "";
     state.downloadingMedia = false;
-    if (autoRandom) {
+    if (autoRandom && !collectionMode) {
       void ensureTotalCount().then(() => prefetchNextRandom());
     }
+    renderViewer();
+  });
+
+  await listen<PostCollection[]>("collections-updated", (ev) => {
+    viewerCollections = ev.payload;
     renderViewer();
   });
 
@@ -1179,6 +1329,12 @@ async function initViewerWindow() {
   }
 
   try {
+    viewerCollections = await invoke<PostCollection[]>("get_collections");
+  } catch {
+    viewerCollections = [];
+  }
+
+  try {
     const initial = await invoke<{
       posts: R34Post[];
       index: number;
@@ -1186,6 +1342,8 @@ async function initViewerWindow() {
       media_filter: string;
       page: number;
       limit: number;
+      collection_mode?: boolean;
+      start_auto?: boolean;
     }>("get_viewer_state");
     state.previewList = initial.posts;
     state.previewIndex = initial.index;
@@ -1193,7 +1351,9 @@ async function initViewerWindow() {
     viewerMediaFilter = initial.media_filter || "all";
     viewerPage = initial.page ?? 0;
     viewerLimit = initial.limit || 60;
-    hasMoreSeqPages = true;
+    collectionMode = Boolean(initial.collection_mode);
+    hasMoreSeqPages = !collectionMode;
+    autoPlay = Boolean(initial.start_auto) && state.previewList.length > 1;
     seenIds = new Set(
       state.previewList[state.previewIndex] ? [state.previewList[state.previewIndex].id] : []
     );
@@ -1218,6 +1378,11 @@ async function init() {
     }
   });
 
+  await listen<PostCollection[]>("collections-updated", (ev) => {
+    state.collections = ev.payload;
+    render();
+  });
+
   await listen<DownloadProgressEvent>("tagger-download-progress", (ev) => {
     state.downloadProgress = ev.payload;
     const bar = document.getElementById("wd14-progress-fill");
@@ -1231,8 +1396,10 @@ async function init() {
   });
 
   window.addEventListener("click", () => {
-    if (langMenuOpen) {
+    if (langMenuOpen || state.previewColMenuOpen || state.previewAutoMenuOpen) {
       langMenuOpen = false;
+      state.previewColMenuOpen = false;
+      state.previewAutoMenuOpen = false;
       render();
     }
   });
@@ -1268,7 +1435,17 @@ async function init() {
 
   if (state.auth?.logged_in) {
     refreshAccountData();
+    void loadCollections();
     void loadHomeTotalPosts();
+  }
+}
+
+async function loadCollections() {
+  try {
+    state.collections = await invoke<PostCollection[]>("get_collections");
+    render();
+  } catch {
+    state.collections = [];
   }
 }
 
@@ -1418,13 +1595,24 @@ async function loadFavorites() {
   }
 }
 
+let modalAutoTimer: number | null = null;
+
+function clearModalAutoTimer() {
+  if (modalAutoTimer !== null) {
+    window.clearTimeout(modalAutoTimer);
+    modalAutoTimer = null;
+  }
+}
+
 function openPreview(
   list: R34Post[],
   index: number,
   query: string,
   mediaFilter: string,
   page: number,
-  limit: number
+  limit: number,
+  collectionMode = false,
+  startAuto = false
 ) {
   invoke("open_viewer_window", {
     posts: list,
@@ -1433,10 +1621,16 @@ function openPreview(
     mediaFilter,
     page,
     limit,
+    collectionMode,
+    startAuto,
   }).catch(() => {
-    // fallback to inline modal if native window creation fails
+    // fallback to inline modal if native window creation fails (or on iOS/Android mobile)
     state.previewList = list;
     state.previewIndex = index;
+    state.previewCollectionMode = collectionMode;
+    state.previewAutoPlay = startAuto && list.length > 1;
+    state.previewColMenuOpen = false;
+    state.previewAutoMenuOpen = false;
     state.downloadStatusMsg = "";
     state.downloadingMedia = false;
     render();
@@ -1444,6 +1638,10 @@ function openPreview(
 }
 
 function closePreview() {
+  clearModalAutoTimer();
+  state.previewAutoPlay = false;
+  state.previewColMenuOpen = false;
+  state.previewAutoMenuOpen = false;
   state.previewIndex = -1;
   state.previewList = [];
   state.downloadStatusMsg = "";
@@ -1452,8 +1650,12 @@ function closePreview() {
 
 function stepPreview(delta: number) {
   if (state.previewIndex < 0 || !state.previewList.length) return;
-  const next = state.previewIndex + delta;
-  if (next >= 0 && next < state.previewList.length) {
+  const len = state.previewList.length;
+  let next = state.previewIndex + delta;
+  if (state.previewCollectionMode && len > 1) {
+    next = (next + len) % len;
+  }
+  if (next >= 0 && next < len) {
     state.previewIndex = next;
     state.downloadStatusMsg = "";
     render();
@@ -1567,6 +1769,7 @@ function renderLoginScreen() {
       state.loginInfo = "";
       render();
       refreshAccountData();
+      void loadCollections();
       void loadHomeTotalPosts();
     } catch (err) {
       state.loginInfo = "";
@@ -1602,6 +1805,10 @@ function renderMainShell() {
           <button class="nav-btn ${state.section === "posts" ? "active" : ""}" data-nav="posts">
             <span>Posts</span>
             <span class="badge ok">API</span>
+          </button>
+          <button class="nav-btn ${state.section === "collections" ? "active" : ""}" data-nav="collections">
+            <span>${esc(tr("nav_collections"))}</span>
+            <span class="badge ok">${state.collections.length}</span>
           </button>
           <button class="nav-btn ${state.section === "account" ? "active" : ""}" data-nav="account">
             <span>My Account</span>
@@ -1650,6 +1857,10 @@ function renderMainShell() {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
           <span>Posts</span>
         </button>
+        <button type="button" class="mob-nav-btn ${state.section === "collections" ? "active" : ""}" data-nav="collections">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+          <span>${esc(tr("nav_collections"))}</span>
+        </button>
         <button type="button" class="mob-nav-btn ${state.section === "account" ? "active" : ""}" data-nav="account">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
           <span>Account</span>
@@ -1697,6 +1908,8 @@ function renderMainShell() {
     state.favorites = [];
     state.posts = [];
     state.postsLoadedOnce = false;
+    state.collections = [];
+    state.activeCollectionId = null;
     render();
   });
 
@@ -1710,6 +1923,8 @@ function renderMainShell() {
     renderHomeSection(container);
   } else if (state.section === "posts") {
     renderPostsSection(container);
+  } else if (state.section === "collections") {
+    renderCollectionsSection(container);
   } else if (state.section === "account") {
     renderAccountSection(container);
   } else if (state.section === "upload") {
@@ -1794,6 +2009,8 @@ function renderHomeSection(container: HTMLElement) {
 
         <div class="home-quick-links">
           <button type="button" class="home-link-btn" data-home-nav="posts">Posts</button>
+          <span class="home-sep" aria-hidden="true"></span>
+          <button type="button" class="home-link-btn" data-home-nav="collections">${esc(tr("nav_collections"))}</button>
           <span class="home-sep" aria-hidden="true"></span>
           <button type="button" class="home-link-btn" data-home-nav="account">My Account</button>
           <span class="home-sep" aria-hidden="true"></span>
@@ -2065,6 +2282,8 @@ function renderAppSettingsSection(container: HTMLElement) {
     state.favorites = [];
     state.posts = [];
     state.postsLoadedOnce = false;
+    state.collections = [];
+    state.activeCollectionId = null;
     render();
   });
 
@@ -3011,10 +3230,234 @@ function handleSelectedFile(file: File) {
   }
 }
 
+function renderCollectionsSection(container: HTMLElement) {
+  const activeCol = state.activeCollectionId
+    ? state.collections.find((c) => c.id === state.activeCollectionId) || null
+    : null;
+
+  if (activeCol) {
+    const isRenaming = state.renamingCollectionId === activeCol.id;
+    container.innerHTML = `
+      <div class="page-header">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <button type="button" id="btn-col-back">${esc(tr("collection_back"))}</button>
+          ${
+            isRenaming
+              ? `
+            <form id="col-rename-form" style="display:flex; gap:6px; align-items:center;">
+              <input id="col-rename-input" type="text" value="${esc(activeCol.name)}" style="width:220px;" autocomplete="off" />
+              <button type="submit" class="primary">OK</button>
+              <button type="button" id="btn-col-rename-cancel">×</button>
+            </form>
+          `
+              : `
+            <div>
+              <h2>${esc(activeCol.name)}</h2>
+              <div class="muted">${esc(tr("collection_posts_count", { count: activeCol.posts.length }))}</div>
+            </div>
+          `
+          }
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-col-autoscroll" class="primary" ${activeCol.posts.length === 0 ? "disabled" : ""}>${esc(tr("collection_autoscroll"))}</button>
+          <button type="button" id="btn-col-start-rename">${esc(tr("collection_rename"))}</button>
+          <button type="button" id="btn-col-delete-active" class="danger">${esc(tr("collection_delete"))}</button>
+        </div>
+      </div>
+
+      ${
+        activeCol.posts.length === 0
+          ? `<div class="card muted" style="text-align:center; padding:32px;">${esc(tr("collection_empty_posts"))}</div>`
+          : `
+        <div class="posts-grid">
+          ${activeCol.posts
+            .map((p, idx) => {
+              const isVid = isVideoUrl(p.file_url);
+              const isGif = isGifUrl(p.file_url);
+              return `
+                <div class="post-card" data-col-open-idx="${idx}">
+                  <div class="post-thumb">
+                    <img src="${esc(p.preview_url || p.sample_url)}" alt="#${p.id}" loading="lazy" />
+                    ${isVid ? `<span class="media-badge">VIDEO</span>` : isGif ? `<span class="media-badge">GIF</span>` : ""}
+                    <button type="button" class="col-card-remove" data-col-remove-id="${p.id}" title="${esc(tr("collection_delete"))}">×</button>
+                  </div>
+                  <div class="post-meta">
+                    <span>#${p.id}</span>
+                    <span>★ ${p.score}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      `
+      }
+    `;
+
+    document.getElementById("btn-col-back")?.addEventListener("click", () => {
+      state.activeCollectionId = null;
+      state.renamingCollectionId = null;
+      render();
+    });
+
+    document.getElementById("btn-col-autoscroll")?.addEventListener("click", () => {
+      if (activeCol.posts.length > 0) {
+        openPreview(activeCol.posts, 0, "", "all", 0, activeCol.posts.length, true, true);
+      }
+    });
+
+    document.getElementById("btn-col-start-rename")?.addEventListener("click", () => {
+      state.renamingCollectionId = activeCol.id;
+      render();
+      (document.getElementById("col-rename-input") as HTMLInputElement | null)?.focus();
+    });
+
+    document.getElementById("btn-col-rename-cancel")?.addEventListener("click", () => {
+      state.renamingCollectionId = null;
+      render();
+    });
+
+    document.getElementById("col-rename-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = ((document.getElementById("col-rename-input") as HTMLInputElement | null)?.value || "").trim();
+      if (!name) return;
+      state.collections = await invoke<PostCollection[]>("rename_collection", {
+        collectionId: activeCol.id,
+        name,
+      });
+      state.renamingCollectionId = null;
+      render();
+    });
+
+    document.getElementById("btn-col-delete-active")?.addEventListener("click", async () => {
+      state.collections = await invoke<PostCollection[]>("delete_collection", {
+        collectionId: activeCol.id,
+      });
+      state.activeCollectionId = null;
+      state.renamingCollectionId = null;
+      render();
+    });
+
+    document.querySelectorAll<HTMLElement>("[data-col-open-idx]").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if ((e.target as HTMLElement).closest("[data-col-remove-id]")) return;
+        const idx = Number(card.dataset.colOpenIdx);
+        openPreview(activeCol.posts, idx, "", "all", 0, activeCol.posts.length, true, false);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>("[data-col-remove-id]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const pid = Number(btn.dataset.colRemoveId);
+        const post = activeCol.posts.find((p) => p.id === pid);
+        if (!post) return;
+        state.collections = await invoke<PostCollection[]>("toggle_post_in_collection", {
+          collectionId: activeCol.id,
+          post,
+        });
+        render();
+      });
+    });
+
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h2>${esc(tr("nav_collections"))}</h2>
+        <div class="muted">${esc(tr("collections_subtitle"))}</div>
+      </div>
+      <form id="col-create-form" style="display:flex; gap:8px; align-items:center;">
+        <input id="col-create-input" type="text" placeholder="${esc(tr("new_collection_placeholder"))}" style="width:230px;" autocomplete="off" />
+        <button type="submit" class="primary">${esc(tr("create_collection"))}</button>
+      </form>
+    </div>
+
+    ${
+      state.collections.length === 0
+        ? `<div class="card muted" style="text-align:center; padding:36px;">${esc(tr("collections_empty"))}</div>`
+        : `
+      <div class="collections-grid">
+        ${state.collections
+          .map((col) => {
+            const cover = col.posts[0]?.preview_url || col.posts[0]?.sample_url || "";
+            return `
+              <div class="collection-card" data-open-col="${esc(col.id)}">
+                <div class="collection-cover">
+                  ${
+                    cover
+                      ? `<img src="${esc(cover)}" alt="${esc(col.name)}" loading="lazy" />`
+                      : `<div class="collection-cover-empty">★</div>`
+                  }
+                  <span class="collection-count-badge">${esc(tr("collection_posts_count", { count: col.posts.length }))}</span>
+                </div>
+                <div class="collection-card-body">
+                  <strong class="collection-card-title">${esc(col.name)}</strong>
+                  <div class="collection-card-actions">
+                    <button type="button" class="primary" data-play-col="${esc(col.id)}" ${col.posts.length === 0 ? "disabled" : ""}>${esc(tr("collection_autoscroll"))}</button>
+                    <button type="button" class="danger" data-del-col="${esc(col.id)}" title="${esc(tr("collection_delete"))}">×</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
+    `
+    }
+  `;
+
+  document.getElementById("col-create-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("col-create-input") as HTMLInputElement | null;
+    const name = (input?.value || "").trim();
+    if (!name) return;
+    try {
+      state.collections = await invoke<PostCollection[]>("create_collection", { name });
+      render();
+    } catch {
+      // ignore
+    }
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-open-col]").forEach((card) => {
+    card.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest("button")) return;
+      state.activeCollectionId = card.dataset.openCol || null;
+      state.renamingCollectionId = null;
+      render();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-play-col]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const col = state.collections.find((c) => c.id === btn.dataset.playCol);
+      if (col && col.posts.length > 0) {
+        openPreview(col.posts, 0, "", "all", 0, col.posts.length, true, true);
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-del-col]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.delCol;
+      if (!id) return;
+      state.collections = await invoke<PostCollection[]>("delete_collection", { collectionId: id });
+      render();
+    });
+  });
+}
+
 function renderPreviewModal(post: R34Post): string {
   const isVid = isVideoUrl(post.file_url);
-  const hasPrev = state.previewIndex > 0;
-  const hasNext = state.previewIndex < state.previewList.length - 1;
+  const hasPrev = state.previewIndex > 0 || (state.previewCollectionMode && state.previewList.length > 1);
+  const hasNext = state.previewIndex < state.previewList.length - 1 || (state.previewCollectionMode && state.previewList.length > 1);
+  const canAuto = state.previewList.length > 1;
+  const savedColCount = state.collections.filter((c) => c.posts.some((p) => p.id === post.id)).length;
 
   return `
     <div class="modal-backdrop" id="modal-backdrop">
@@ -3027,6 +3470,92 @@ function renderPreviewModal(post: R34Post): string {
           <div class="modal-actions">
             <button id="btn-prev-preview" ${!hasPrev ? "disabled" : ""}>←</button>
             <button id="btn-next-preview" ${!hasNext ? "disabled" : ""}>→</button>
+            <div class="auto-split-wrap" id="modal-auto-wrap">
+              <button
+                id="btn-modal-autoplay"
+                class="auto-split-main ${state.previewAutoPlay ? "primary" : ""}"
+                ${!canAuto ? "disabled" : ""}
+              >
+                ${
+                  state.previewAutoPlay
+                    ? esc(
+                        tr("auto_stop", {
+                          sec: state.previewAutoDelaySec,
+                          rand: state.previewAutoRandom ? tr("auto_rand_short") : "",
+                        })
+                      )
+                    : esc(tr("auto_start"))
+                }
+              </button>
+              <button
+                id="btn-modal-auto-menu"
+                class="auto-split-caret ${state.previewAutoPlay ? "primary" : ""} ${state.previewAutoMenuOpen ? "open" : ""}"
+              ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
+              ${
+                state.previewAutoMenuOpen
+                  ? `
+                <div class="auto-popover" id="modal-auto-popover">
+                  <div class="auto-popover-section">
+                    <div class="auto-popover-title">${esc(tr("auto_duration_title"))}</div>
+                    <div class="auto-delay-grid">
+                      ${[3, 5, 8, 10, 15, 30]
+                        .map(
+                          (s) =>
+                            `<button type="button" class="${state.previewAutoDelaySec === s ? "primary" : ""}" data-modal-delay="${s}">${s}s</button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <div class="auto-popover-section">
+                    <div class="auto-popover-title">${esc(tr("auto_order_title"))}</div>
+                    <div class="auto-mode-grid">
+                      <button type="button" class="${!state.previewAutoRandom ? "primary" : ""}" data-modal-mode="seq">${esc(tr("auto_seq"))}</button>
+                      <button type="button" class="${state.previewAutoRandom ? "primary" : ""}" data-modal-mode="rand">${esc(tr("auto_rand"))}</button>
+                    </div>
+                  </div>
+                </div>
+              `
+                  : ""
+              }
+            </div>
+            <div class="col-picker-wrap" id="modal-col-wrap">
+              <button
+                id="btn-modal-col"
+                class="${savedColCount > 0 ? "primary" : ""}"
+                title="${esc(tr("save_to_collection"))}"
+              >${savedColCount > 0 ? `★ ${savedColCount}` : "☆"}</button>
+              ${
+                state.previewColMenuOpen
+                  ? `
+                <div class="col-popover" id="modal-col-popover">
+                  <div class="auto-popover-title">${esc(tr("save_to_collection"))}</div>
+                  <div class="col-popover-list">
+                    ${
+                      state.collections.length
+                        ? state.collections
+                            .map((col) => {
+                              const has = col.posts.some((p) => p.id === post.id);
+                              return `
+                                <button type="button" class="col-popover-item ${has ? "active" : ""}" data-modal-toggle-col="${esc(col.id)}">
+                                  <span class="col-check">${has ? "✓" : ""}</span>
+                                  <span class="col-item-name">${esc(col.name)}</span>
+                                  <span class="muted">${col.posts.length}</span>
+                                </button>
+                              `;
+                            })
+                            .join("")
+                        : `<div class="muted" style="font-size:11px; padding:4px 2px;">${esc(tr("collections_empty"))}</div>`
+                    }
+                  </div>
+                  <form class="col-quick-create" id="modal-col-create-form">
+                    <input id="modal-col-new-input" type="text" placeholder="${esc(tr("new_collection_placeholder"))}" autocomplete="off" />
+                    <button type="submit" class="primary">+</button>
+                  </form>
+                </div>
+              `
+                  : ""
+              }
+            </div>
             <button id="btn-download-media" class="primary" ${state.downloadingMedia ? "disabled" : ""}>
               ${state.downloadingMedia ? esc(tr("downloading_media")) : esc(tr("download"))}
             </button>
@@ -3039,7 +3568,7 @@ function renderPreviewModal(post: R34Post): string {
         <div class="modal-media" id="modal-media-swipe">
           ${
             isVid
-              ? `<video src="${esc(post.file_url)}" controls playsinline autoplay loop></video>`
+              ? `<video id="modal-video" src="${esc(post.file_url)}" controls playsinline autoplay ${state.previewAutoPlay ? "" : "loop"}></video>`
               : `<img src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" />`
           }
         </div>
@@ -3058,12 +3587,116 @@ function renderPreviewModal(post: R34Post): string {
 }
 
 function wirePreviewModal(post: R34Post) {
+  clearModalAutoTimer();
+
+  const advanceModalAuto = () => {
+    if (!state.previewAutoPlay || state.previewList.length <= 1) return;
+    if (state.previewAutoRandom) {
+      let next = Math.floor(Math.random() * state.previewList.length);
+      if (next === state.previewIndex) next = (next + 1) % state.previewList.length;
+      state.previewIndex = next;
+      state.downloadStatusMsg = "";
+      render();
+    } else if (state.previewIndex < state.previewList.length - 1 || state.previewCollectionMode) {
+      stepPreview(1);
+    } else {
+      state.previewAutoPlay = false;
+      render();
+    }
+  };
+
+  if (state.previewAutoPlay && state.previewList.length > 1) {
+    const vid = document.getElementById("modal-video") as HTMLVideoElement | null;
+    if (vid) {
+      vid.loop = false;
+      vid.addEventListener("ended", advanceModalAuto, { once: true });
+    } else {
+      modalAutoTimer = window.setTimeout(advanceModalAuto, state.previewAutoDelaySec * 1000);
+    }
+  }
+
   document.getElementById("modal-backdrop")?.addEventListener("click", (e) => {
     if ((e.target as HTMLElement).id === "modal-backdrop") closePreview();
   });
   document.getElementById("btn-close-modal")?.addEventListener("click", closePreview);
   document.getElementById("btn-prev-preview")?.addEventListener("click", () => stepPreview(-1));
   document.getElementById("btn-next-preview")?.addEventListener("click", () => stepPreview(1));
+
+  document.getElementById("btn-modal-autoplay")?.addEventListener("click", () => {
+    state.previewAutoPlay = !state.previewAutoPlay;
+    state.previewAutoMenuOpen = false;
+    render();
+  });
+
+  document.getElementById("btn-modal-auto-menu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.previewAutoMenuOpen = !state.previewAutoMenuOpen;
+    state.previewColMenuOpen = false;
+    render();
+  });
+
+  document.getElementById("modal-auto-popover")?.addEventListener("click", (e) => e.stopPropagation());
+
+  document.querySelectorAll<HTMLButtonElement>("[data-modal-delay]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.previewAutoDelaySec = Number(btn.dataset.modalDelay) || 5;
+      render();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-modal-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.previewAutoRandom = btn.dataset.modalMode === "rand";
+      render();
+    });
+  });
+
+  document.getElementById("btn-modal-col")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.previewColMenuOpen = !state.previewColMenuOpen;
+    state.previewAutoMenuOpen = false;
+    render();
+  });
+
+  document.getElementById("modal-col-popover")?.addEventListener("click", (e) => e.stopPropagation());
+
+  document.querySelectorAll<HTMLButtonElement>("[data-modal-toggle-col]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const colId = btn.dataset.modalToggleCol;
+      if (!colId) return;
+      try {
+        state.collections = await invoke<PostCollection[]>("toggle_post_in_collection", {
+          collectionId: colId,
+          post,
+        });
+        render();
+      } catch {
+        // ignore
+      }
+    });
+  });
+
+  document.getElementById("modal-col-create-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("modal-col-new-input") as HTMLInputElement | null;
+    const name = (input?.value || "").trim();
+    if (!name) return;
+    try {
+      const cols = await invoke<PostCollection[]>("create_collection", { name });
+      const created = cols[0];
+      if (created) {
+        state.collections = await invoke<PostCollection[]>("toggle_post_in_collection", {
+          collectionId: created.id,
+          post,
+        });
+      } else {
+        state.collections = cols;
+      }
+      render();
+    } catch {
+      // ignore
+    }
+  });
 
   // Touch swipe left/right on mobile modal media to navigate between posts
   const swipeArea = document.getElementById("modal-media-swipe");

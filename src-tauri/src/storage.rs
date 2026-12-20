@@ -1,4 +1,4 @@
-use crate::models::{Credentials, LocalSettings};
+use crate::models::{Credentials, LocalSettings, PostCollection};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use keyring::Entry;
 use std::fs;
@@ -88,4 +88,39 @@ pub fn save_settings(app_data_dir: &Path, settings: &LocalSettings) -> Result<()
         .map_err(|e| format!("Sérialisation settings: {e}"))?;
     fs::write(settings_path(app_data_dir), data)
         .map_err(|e| format!("Sauvegarde settings: {e}"))
+}
+
+fn collections_path(app_data_dir: &Path, user_id: &str) -> PathBuf {
+    let safe_uid: String = user_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    let suffix = if safe_uid.is_empty() {
+        "default".to_string()
+    } else {
+        safe_uid
+    };
+    app_data_dir.join(format!("collections_{suffix}.json"))
+}
+
+pub fn load_collections(app_data_dir: &Path, user_id: &str) -> Vec<PostCollection> {
+    let path = collections_path(app_data_dir, user_id);
+    if let Ok(raw) = fs::read_to_string(path) {
+        if let Ok(cols) = serde_json::from_str::<Vec<PostCollection>>(&raw) {
+            return cols;
+        }
+    }
+    Vec::new()
+}
+
+pub fn save_collections(
+    app_data_dir: &Path,
+    user_id: &str,
+    collections: &[PostCollection],
+) -> Result<(), String> {
+    fs::create_dir_all(app_data_dir).map_err(|e| format!("Création dossier config: {e}"))?;
+    let data = serde_json::to_string_pretty(collections)
+        .map_err(|e| format!("Sérialisation collections: {e}"))?;
+    fs::write(collections_path(app_data_dir, user_id), data)
+        .map_err(|e| format!("Sauvegarde collections: {e}"))
 }
