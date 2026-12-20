@@ -2408,7 +2408,10 @@ function renderPostsSection(container: HTMLElement) {
         <h2>Posts</h2>
         <div class="muted">${esc(tr("posts_subtitle", { page: state.postsPage + 1, count: visiblePosts.length }))}</div>
       </div>
-      <button id="btn-refresh-posts">${esc(tr("refresh"))}</button>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button id="btn-random-post" type="button">${esc(tr("auto_rand"))}</button>
+        <button id="btn-refresh-posts">${esc(tr("refresh"))}</button>
+      </div>
     </div>
 
     <div class="search-bar">
@@ -2620,6 +2623,34 @@ function renderPostsSection(container: HTMLElement) {
   });
 
   document.getElementById("btn-posts-search")?.addEventListener("click", triggerSearch);
+  document.getElementById("btn-random-post")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const origText = btn.textContent || tr("auto_rand");
+    btn.textContent = "…";
+    try {
+      let total = state.homeTotalPosts;
+      if (!total || total <= 0) {
+        total = await invoke<number>("count_posts", { tags: "" }).catch(() => 200000);
+        state.homeTotalPosts = total;
+      }
+      const post = await invoke<R34Post>("get_random_post", {
+        tags: "",
+        totalCount: total,
+        mediaFilter: "all",
+        excludeIds: [],
+      });
+      openPreview([post], 0, "", "all", 0, 60);
+    } catch (err) {
+      state.postsError = String(err);
+      render();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  });
+
   document.getElementById("btn-refresh-posts")?.addEventListener("click", () => loadPosts(false));
   document.getElementById("btn-posts-clear")?.addEventListener("click", () => {
     state.postsQuery = "";
