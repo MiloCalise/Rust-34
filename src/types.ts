@@ -1,0 +1,85 @@
+export interface Credentials {
+  username: string;
+  user_id: string;
+  api_key: string;
+}
+
+export interface AuthStatus {
+  logged_in: boolean;
+  username: string;
+  user_id: string;
+  api_verified: boolean;
+  message: string;
+}
+
+export interface AccountProfile {
+  username: string;
+  user_id: string;
+  posts_count: number;
+  favorites_count: number;
+  account_level: string;
+}
+
+export interface R34Post {
+  id: number;
+  hash: string;
+  score: number;
+  rating: string;
+  owner: string;
+  tags: string;
+  file_url: string;
+  sample_url: string;
+  preview_url: string;
+  width: number;
+  height: number;
+  source: string;
+  change: number;
+}
+
+export interface TagSuggestion {
+  value: string;
+  label: string;
+  type: string;
+}
+
+export interface LocalSettings {
+  blacklist: string[];
+  selected_model_id: string;
+  general_threshold: number;
+  character_threshold: number;
+  language: string;
+  theme_mode: string;
+  accent_color: string;
+}
+
+export interface Wd14ModelInfo {
+  id: string;
+  name: string;
+  repo: string;
+  description: string;
+  approx_size_mb: number;
+  downloaded: boolean;
+}
+
+export interface DownloadProgressEvent {
+  model_id: string;
+  file: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
+}
+
+export interface PredictedTag {
+  name: string;
+  confidence: number;
+  category: string;
+}
+
+export interface TaggerPrediction {
+  model_id: string;
+  suggested_rating: string;
+  rating_scores: PredictedTag[];
+  character_tags: PredictedTag[];
+  general_tags: PredictedTag[];
+  elapsed_ms: number;
+}

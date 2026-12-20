@@ -1,0 +1,2482 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { flagSvg, getLocale, LANGUAGES, normalizeLang, t, type I18nKey, type Lang } from "./i18n";
+import type {
+  AccountProfile,
+  AuthStatus,
+  DownloadProgressEvent,
+  LocalSettings,
+  R34Post,
+  TaggerPrediction,
+  TagSuggestion,
+  Wd14ModelInfo,
+} from "./types";
+
+type MainSection = "posts" | "account" | "upload" | "settings";
+type AccountTab = "overview" | "my-posts" | "favorites" | "settings";
+type MediaFilter = "all" | "image" | "gif" | "video";
+type RatingFilter = "all" | "questionable" | "explicit";
+type SortFilter = "recent" | "score_desc" | "score_asc";
+type AiFilter = "on" | "off" | "only";
+
+interface AppState {
+  auth: AuthStatus | null;
+  loadingAuth: boolean;
+  loginError: string;
+  loginInfo: string;
+  section: MainSection;
+  accountTab: AccountTab;
+  profile: AccountProfile | null;
+  myPosts: R34Post[];
+  favorites: R34Post[];
+  loadingGrid: boolean;
+  gridError: string;
+  // Posts explorer (Phase 2)
+  postsQuery: string;
+  postsMediaFilter: MediaFilter;
+  postsRatingFilter: RatingFilter;
+  postsSortFilter: SortFilter;
+  postsAiFilter: AiFilter;
+  postsLimit: number;
+  postsPage: number;
+  posts: R34Post[];
+  postsLoadedOnce: boolean;
+  loadingPosts: boolean;
+  postsError: string;
+  // Preview modal
+  previewList: R34Post[];
+  previewIndex: number;
+  downloadingMedia: boolean;
+  downloadStatusMsg: string;
+  // Settings & WD14
+  settings: LocalSettings;
+  models: Wd14ModelInfo[];
+  downloadProgress: DownloadProgressEvent | null;
+  downloadingModelId: string | null;
+  // Upload & Tagger state
+  selectedFile: File | null;
+  selectedFileDataUrl: string | null;
+  taggerFrameBase64: string | null;
+  isVideoFile: boolean;
+  runningTagger: boolean;
+  taggerError: string;
+  prediction: TaggerPrediction | null;
+  uploadTags: string[];
+  uploadRating: "q" | "e";
+  uploadSource: string;
+  uploadTitle: string;
+  uploadNotice: string;
+  appPaths: [string, string, string] | null;
+  settingsNotice: string;
+}
+
+const state: AppState = {
+  auth: null,
+  loadingAuth: true,
+  loginError: "",
+  loginInfo: "",
+  section: "posts",
+  accountTab: "overview",
+  profile: null,
+  myPosts: [],
+  favorites: [],
+  loadingGrid: false,
+  gridError: "",
+  postsQuery: "",
+  postsMediaFilter: "all",
+  postsRatingFilter: "all",
+  postsSortFilter: "recent",
+  postsAiFilter: "on",
+  postsLimit: 60,
+  postsPage: 0,
+  posts: [],
+  postsLoadedOnce: false,
+  loadingPosts: false,
+  postsError: "",
+  previewList: [],
+  previewIndex: -1,
+  downloadingMedia: false,
+  downloadStatusMsg: "",
+  settings: {
+    blacklist: [],
+    selected_model_id: "wd-swinv2-tagger-v3",
+    general_threshold: 0.35,
+    character_threshold: 0.85,
+    language: "en",
+    theme_mode: "system",
+    accent_color: "purple",
+  },
+  models: [],
+  downloadProgress: null,
+  downloadingModelId: null,
+  selectedFile: null,
+  selectedFileDataUrl: null,
+  taggerFrameBase64: null,
+  isVideoFile: false,
+  runningTagger: false,
+  taggerError: "",
+  prediction: null,
+  uploadTags: [],
+  uploadRating: "e",
+  uploadSource: "",
+  uploadTitle: "",
+  uploadNotice: "",
+  appPaths: null,
+  settingsNotice: "",
+};
+
+const appEl = document.getElementById("app")!;
+let autocompleteTimer: number | null = null;
+let langMenuOpen = false;
+
+function currentLang(): Lang {
+  return normalizeLang(state.settings.language);
+}
+
+function tr(key: I18nKey, vars?: Record<string, string | number>): string {
+  return t(currentLang(), key, vars);
+}
+
+function rust34LogoSvg(): string {
+  return `<img src="/rust34-logo.png" alt="Rust 34" />`;
+}
+
+function renderLangPicker(direction: "up" | "down"): string {
+  const active = LANGUAGES.find((l) => l.code === currentLang()) || LANGUAGES[0];
+  return `
+    <div class="lang-picker" id="lang-picker">
+      <button type="button" class="lang-trigger" id="btn-lang-trigger" title="${esc(tr("language"))}">
+        ${flagSvg(active.code)}
+        <span>${esc(active.label)}</span>
+        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </button>
+      ${
+        langMenuOpen
+          ? `
+        <div class="lang-menu ${direction === "up" ? "drop-up" : "drop-down"}" id="lang-menu">
+          ${LANGUAGES.map(
+            (l) => `
+            <button type="button" class="lang-option ${l.code === active.code ? "active" : ""}" data-pick-lang="${l.code}">
+              ${flagSvg(l.code)}
+              <span>${esc(l.label)}</span>
+            </button>
+          `
+          ).join("")}
+        </div>
+      `
+          : ""
+      }
+    </div>
+  `;
+}
+
+function wireLangPicker() {
+  document.getElementById("btn-lang-trigger")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    langMenuOpen = !langMenuOpen;
+    render();
+  });
+  document.getElementById("lang-menu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-pick-lang]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = normalizeLang(btn.dataset.pickLang);
+      langMenuOpen = false;
+      void setAppLanguage(code);
+    });
+  });
+}
+
+const ACCENTS: { id: string; color: string; title: string }[] = [
+  { id: "purple", color: "#926dff", title: "Purple" },
+  { id: "pink", color: "#ff5ca3", title: "Pink" },
+  { id: "green", color: "#5cc469", title: "Green" },
+  { id: "blue", color: "#499eff", title: "Blue" },
+  { id: "amber", color: "#f59e2d", title: "Amber" },
+  { id: "red", color: "#f24b5c", title: "Red" },
+];
+
+type ThemeMode = "system" | "dark" | "light";
+const osDarkMedia = window.matchMedia("(prefers-color-scheme: dark)");
+
+function normalizeThemeMode(raw?: string): ThemeMode {
+  if (raw === "light" || raw === "dark" || raw === "system") return raw;
+  return "system";
+}
+
+function resolveEffectiveTheme(mode: ThemeMode): "dark" | "light" {
+  if (mode === "system") {
+    return osDarkMedia.matches ? "dark" : "light";
+  }
+  return mode;
+}
+
+function applyTheme() {
+  const mode = normalizeThemeMode(state.settings.theme_mode);
+  const effective = resolveEffectiveTheme(mode);
+  const accent = ACCENTS.some((a) => a.id === state.settings.accent_color)
+    ? state.settings.accent_color
+    : "purple";
+  document.documentElement.dataset.theme = effective;
+  document.documentElement.dataset.accent = accent;
+}
+
+osDarkMedia.addEventListener("change", () => {
+  if (normalizeThemeMode(state.settings.theme_mode) === "system") {
+    applyTheme();
+  }
+});
+
+async function setAppTheme(theme_mode: ThemeMode, accent_color?: string) {
+  state.settings = {
+    ...state.settings,
+    theme_mode,
+    accent_color: accent_color ?? state.settings.accent_color,
+  };
+  applyTheme();
+  await invoke("save_settings", { settings: state.settings }).catch(() => {});
+  render();
+}
+
+function renderThemeBox(): string {
+  const mode = normalizeThemeMode(state.settings.theme_mode);
+  const accent = state.settings.accent_color || "purple";
+  return `
+    <div class="theme-box">
+      <div class="theme-mode-row">
+        <button type="button" class="${mode === "system" ? "primary" : ""}" data-theme-mode="system">System</button>
+        <button type="button" class="${mode === "dark" ? "primary" : ""}" data-theme-mode="dark">Dark</button>
+        <button type="button" class="${mode === "light" ? "primary" : ""}" data-theme-mode="light">Light</button>
+      </div>
+      <div class="accent-dots">
+        ${ACCENTS.map(
+          (a) =>
+            `<button
+              type="button"
+              class="accent-dot ${accent === a.id ? "active" : ""}"
+              style="background:${a.color};"
+              title="${a.title}"
+              data-accent-pick="${a.id}"
+            ></button>`
+        ).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function wireThemeBox() {
+  document.querySelectorAll<HTMLButtonElement>("[data-theme-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const m = normalizeThemeMode(btn.dataset.themeMode);
+      void setAppTheme(m);
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-accent-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const a = btn.dataset.accentPick || "purple";
+      const m = normalizeThemeMode(state.settings.theme_mode);
+      void setAppTheme(m, a);
+    });
+  });
+}
+
+async function setAppLanguage(lang: Lang) {
+  state.settings = { ...state.settings, language: lang };
+  document.documentElement.lang = lang;
+  await invoke("save_settings", { settings: state.settings }).catch(() => {});
+  render();
+}
+
+function esc(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function isVideoUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return lower.endsWith(".mp4") || lower.endsWith(".webm");
+}
+
+function isGifUrl(url: string): boolean {
+  return url.toLowerCase().endsWith(".gif");
+}
+
+function formatTagForTitle(tag: string): string {
+  return tag
+    .replace(/_\([^)]*\)$/g, "")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
+
+const GENERIC_TITLE_SKIP = new Set([
+  "1girl", "2girls", "3girls", "1boy", "2boys", "solo", "solo_focus",
+  "looking_at_viewer", "long_hair", "short_hair", "medium_hair",
+  "blush", "smile", "open_mouth", "closed_mouth", "breasts", "large_breasts",
+  "medium_breasts", "small_breasts", "thighs", "navel", "cleavage",
+  "simple_background", "white_background", "highres", "absurdres",
+  "upper_body", "full_body", "cowboy_shot", "portrait", "standing", "sitting",
+  "hair_ornament", "jewelry", "earrings", "gloves", "thighhighs", "barefoot",
+  "multiple_girls", "multiple_boys", "hetero", "yuri", "yaoi",
+  "blue_eyes", "red_eyes", "green_eyes", "brown_eyes", "yellow_eyes", "purple_eyes",
+  "black_hair", "blonde_hair", "brown_hair", "white_hair", "silver_hair", "pink_hair",
+  "red_hair", "blue_hair", "purple_hair", "green_hair", "grey_hair",
+]);
+
+function generateAutoTitle(pred: TaggerPrediction | null, currentTags: string[]): string {
+  const chars = pred ? pred.character_tags.slice(0, 3).map((t) => formatTagForTitle(t.name)) : [];
+  const generalPool = pred ? pred.general_tags.map((t) => t.name) : currentTags;
+
+  const descriptive = generalPool
+    .filter((t) => !GENERIC_TITLE_SKIP.has(t.toLowerCase()))
+    .slice(0, chars.length ? 2 : 3)
+    .map(formatTagForTitle);
+
+  if (chars.length > 0) {
+    const charPart = chars.join(" & ");
+    return descriptive.length ? `${charPart} — ${descriptive.join(", ")}` : charPart;
+  }
+
+  if (descriptive.length > 0) {
+    return descriptive.join(", ");
+  }
+
+  return generalPool.slice(0, 3).map(formatTagForTitle).join(", ");
+}
+
+function filterBlacklisted(posts: R34Post[]): R34Post[] {
+  if (!state.settings.blacklist.length) return posts;
+  const blocked = new Set(state.settings.blacklist.map((t) => t.toLowerCase()));
+  return posts.filter((p) => {
+    const postTags = p.tags.toLowerCase().split(/\s+/);
+    return !postTags.some((t) => blocked.has(t));
+  });
+}
+
+function buildEffectivePostsQuery(): string {
+  const tokens = state.postsQuery
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  if (state.postsRatingFilter !== "all") {
+    tokens.push(`rating:${state.postsRatingFilter}`);
+  }
+  if (state.postsMediaFilter === "video") {
+    tokens.push("video");
+  } else if (state.postsMediaFilter === "gif") {
+    tokens.push("animated");
+    tokens.push("-video");
+  } else if (state.postsMediaFilter === "image") {
+    tokens.push("-video");
+    tokens.push("-animated");
+  }
+
+  if (state.postsSortFilter === "score_desc") {
+    tokens.push("sort:score:desc");
+  } else if (state.postsSortFilter === "score_asc") {
+    tokens.push("sort:score:asc");
+  }
+
+  if (state.postsAiFilter === "off") {
+    tokens.push("-ai_generated");
+  } else if (state.postsAiFilter === "only") {
+    tokens.push("ai_generated");
+  }
+
+  return tokens.join(" ");
+}
+
+function applyClientMediaFilter(posts: R34Post[]): R34Post[] {
+  const filtered = filterBlacklisted(posts);
+  if (state.postsMediaFilter === "gif") {
+    return filtered.filter((p) => isGifUrl(p.file_url));
+  }
+  if (state.postsMediaFilter === "video") {
+    return filtered.filter((p) => isVideoUrl(p.file_url));
+  }
+  if (state.postsMediaFilter === "image") {
+    return filtered.filter((p) => !isVideoUrl(p.file_url) && !isGifUrl(p.file_url));
+  }
+  return filtered;
+}
+
+const IS_VIEWER_WINDOW = new URLSearchParams(window.location.search).get("mode") === "viewer";
+
+async function initViewerWindow() {
+  let autoPlay = false;
+  let autoRandom = false;
+  let autoDelaySec = 5;
+  let autoMenuOpen = false;
+  let autoTimer: number | null = null;
+  let autoTick: number | null = null;
+  let viewerQuery = "";
+  let viewerMediaFilter = "all";
+  let viewerPage = 0;
+  let viewerLimit = 60;
+  let hasMoreSeqPages = true;
+  let seqPageLoading: Promise<boolean> | null = null;
+  let totalCatalogCount: number | null = null;
+  let seenIds = new Set<number>();
+  let prefetchedRandom: R34Post | null = null;
+  let prefetchInFlight: Promise<R34Post | null> | null = null;
+
+  const filterForViewer = (posts: R34Post[]): R34Post[] => {
+    const existingIds = new Set(state.previewList.map((p) => p.id));
+    let filtered = filterBlacklisted(posts).filter((p) => !existingIds.has(p.id));
+    if (viewerMediaFilter === "gif") {
+      filtered = filtered.filter((p) => isGifUrl(p.file_url));
+    } else if (viewerMediaFilter === "video") {
+      filtered = filtered.filter((p) => isVideoUrl(p.file_url));
+    } else if (viewerMediaFilter === "image") {
+      filtered = filtered.filter((p) => !isVideoUrl(p.file_url) && !isGifUrl(p.file_url));
+    }
+    return filtered;
+  };
+
+  const loadNextSequentialPage = (): Promise<boolean> => {
+    if (!hasMoreSeqPages) return Promise.resolve(false);
+    if (seqPageLoading) return seqPageLoading;
+
+    seqPageLoading = (async () => {
+      try {
+        const nextPage = viewerPage + 1;
+        const raw = await invoke<R34Post[]>("search_posts", {
+          tags: viewerQuery,
+          page: nextPage,
+          limit: viewerLimit || 60,
+        });
+        if (!raw.length) {
+          hasMoreSeqPages = false;
+          return false;
+        }
+        viewerPage = nextPage;
+        const added = filterForViewer(raw);
+        if (raw.length < (viewerLimit || 60)) {
+          hasMoreSeqPages = false;
+        }
+        if (added.length > 0) {
+          state.previewList.push(...added);
+          return true;
+        }
+        return hasMoreSeqPages ? await loadNextSequentialPage() : false;
+      } catch {
+        hasMoreSeqPages = false;
+        return false;
+      } finally {
+        seqPageLoading = null;
+      }
+    })();
+
+    return seqPageLoading;
+  };
+
+  const clearAutoTimers = () => {
+    if (autoTimer !== null) {
+      window.clearTimeout(autoTimer);
+      autoTimer = null;
+    }
+    if (autoTick !== null) {
+      window.clearInterval(autoTick);
+      autoTick = null;
+    }
+  };
+
+  const ensureTotalCount = async (): Promise<number> => {
+    if (totalCatalogCount !== null) return totalCatalogCount;
+    try {
+      const count = await invoke<number>("count_posts", { tags: viewerQuery });
+      totalCatalogCount = count;
+      return count;
+    } catch {
+      totalCatalogCount = state.previewList.length;
+      return totalCatalogCount;
+    }
+  };
+
+  const fetchOneGlobalRandom = async (): Promise<R34Post | null> => {
+    const total = await ensureTotalCount();
+    if (total <= 1) return null;
+    const exclude = Array.from(seenIds).slice(-250);
+    try {
+      return await invoke<R34Post>("get_random_post", {
+        tags: viewerQuery,
+        totalCount: total,
+        mediaFilter: viewerMediaFilter,
+        excludeIds: exclude,
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const prefetchNextRandom = () => {
+    if (!autoRandom || prefetchedRandom || prefetchInFlight) return;
+    prefetchInFlight = fetchOneGlobalRandom().then((p) => {
+      prefetchedRandom = p;
+      prefetchInFlight = null;
+      return p;
+    });
+  };
+
+  const pickLocalFallbackIndex = (): number => {
+    const len = state.previewList.length;
+    if (len <= 1) return state.previewIndex;
+    let next = Math.floor(Math.random() * len);
+    if (next === state.previewIndex) next = (next + 1) % len;
+    return next;
+  };
+
+  const advanceNext = async () => {
+    if (autoRandom) {
+      let nextPost = prefetchedRandom;
+      prefetchedRandom = null;
+      if (!nextPost && prefetchInFlight) {
+        nextPost = await prefetchInFlight;
+      }
+      if (!nextPost) {
+        nextPost = await fetchOneGlobalRandom();
+      }
+
+      if (nextPost) {
+        seenIds.add(nextPost.id);
+        state.previewList.push(nextPost);
+        state.previewIndex = state.previewList.length - 1;
+        state.downloadStatusMsg = "";
+        invoke("set_viewer_title", { title: `Post #${nextPost.id} — Rust 34` }).catch(() => {});
+        renderViewer();
+        return;
+      }
+
+      if (state.previewList.length > 1) {
+        state.previewIndex = pickLocalFallbackIndex();
+        state.downloadStatusMsg = "";
+        const fallback = state.previewList[state.previewIndex];
+        seenIds.add(fallback.id);
+        invoke("set_viewer_title", { title: `Post #${fallback.id} — Rust 34` }).catch(() => {});
+        renderViewer();
+        return;
+      }
+    }
+
+    if (state.previewIndex < state.previewList.length - 1) {
+      state.previewIndex += 1;
+      state.downloadStatusMsg = "";
+      const nextPost = state.previewList[state.previewIndex];
+      seenIds.add(nextPost.id);
+      invoke("set_viewer_title", { title: `Post #${nextPost.id} — Rust 34` }).catch(() => {});
+      if (state.previewList.length - 1 - state.previewIndex <= 3 && hasMoreSeqPages) {
+        void loadNextSequentialPage();
+      }
+      renderViewer();
+    } else if (hasMoreSeqPages) {
+      const loaded = await loadNextSequentialPage();
+      if (loaded && state.previewIndex < state.previewList.length - 1) {
+        state.previewIndex += 1;
+        state.downloadStatusMsg = "";
+        const nextPost = state.previewList[state.previewIndex];
+        seenIds.add(nextPost.id);
+        invoke("set_viewer_title", { title: `Post #${nextPost.id} — Rust 34` }).catch(() => {});
+        renderViewer();
+        return;
+      }
+      autoPlay = false;
+      clearAutoTimers();
+      renderViewer();
+    } else {
+      autoPlay = false;
+      clearAutoTimers();
+      renderViewer();
+    }
+  };
+
+  const scheduleAutoPlay = (isVid: boolean) => {
+    clearAutoTimers();
+    if (!autoPlay) return;
+    if (!autoRandom && !hasMoreSeqPages && state.previewIndex >= state.previewList.length - 1) {
+      autoPlay = false;
+      return;
+    }
+
+    if (autoRandom) {
+      prefetchNextRandom();
+    } else if (state.previewList.length - 1 - state.previewIndex <= 3 && hasMoreSeqPages) {
+      void loadNextSequentialPage();
+    }
+
+    const fillEl = document.getElementById("autoplay-bar-fill");
+    const durationMs = autoDelaySec * 1000;
+
+    if (isVid) {
+      const vid = document.getElementById("viewer-video") as HTMLVideoElement | null;
+      if (vid) {
+        vid.loop = false;
+        vid.addEventListener(
+          "ended",
+          () => {
+            if (autoPlay) void advanceNext();
+          },
+          { once: true }
+        );
+        if (fillEl) {
+          autoTick = window.setInterval(() => {
+            if (vid.duration && Number.isFinite(vid.duration)) {
+              const pct = Math.min(100, (vid.currentTime / vid.duration) * 100);
+              fillEl.style.width = `${pct.toFixed(1)}%`;
+            }
+          }, 100);
+        }
+        return;
+      }
+    }
+
+    const startedAt = Date.now();
+    if (fillEl) {
+      fillEl.style.width = "0%";
+      autoTick = window.setInterval(() => {
+        const pct = Math.min(100, ((Date.now() - startedAt) / durationMs) * 100);
+        fillEl.style.width = `${pct.toFixed(1)}%`;
+      }, 60);
+    }
+    autoTimer = window.setTimeout(() => {
+      if (autoPlay) void advanceNext();
+    }, durationMs);
+  };
+
+  const resolveArtistQuery = (post: R34Post): string => {
+    const owner = post.owner.trim();
+    if (!owner) return "";
+    const tagList = post.tags.toLowerCase().split(/\s+/);
+    const lowerOwner = owner.toLowerCase();
+    if (tagList.includes(lowerOwner)) {
+      return lowerOwner;
+    }
+    return `user:${owner}`;
+  };
+
+  const renderViewer = () => {
+    clearAutoTimers();
+    const post =
+      state.previewIndex >= 0 && state.previewIndex < state.previewList.length
+        ? state.previewList[state.previewIndex]
+        : null;
+
+    if (!post) {
+      appEl.innerHTML = `<div class="viewer-shell"><div class="card muted">${esc(tr("no_post_selected"))}</div></div>`;
+      return;
+    }
+
+    const isVid = isVideoUrl(post.file_url);
+    const hasPrev = state.previewIndex > 0;
+    const hasNext = state.previewIndex < state.previewList.length - 1 || hasMoreSeqPages;
+    const canAuto = autoPlay || (autoRandom ? state.previewList.length > 0 : hasNext);
+
+    appEl.innerHTML = `
+      <div class="viewer-shell">
+        <div class="modal-header">
+          <div class="modal-title-meta" title="Post #${post.id} · ★ ${post.score} · ${post.width}×${post.height}${post.owner ? ` · ${tr("by_author")} ${esc(post.owner)}` : ""}">
+            <strong>Post #${post.id}</strong>
+            <span class="muted"> · ★ ${post.score} · ${post.width}×${post.height}${
+              post.owner
+                ? ` · ${esc(tr("by_author"))} <span id="btn-artist-search" class="artist-link" title="${esc(tr("search_artist_title", { name: post.owner }))}">${esc(post.owner)}</span>`
+                : ""
+            }</span>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-prev-preview" ${!hasPrev ? "disabled" : ""}>←</button>
+            <button id="btn-next-preview" ${!hasNext ? "disabled" : ""}>→</button>
+            <div class="auto-split-wrap" id="auto-split-wrap">
+              <button
+                id="btn-toggle-autoplay"
+                class="auto-split-main ${autoPlay ? "primary" : ""}"
+                ${!canAuto ? "disabled" : ""}
+                title="${esc(tr("auto_tooltip"))}"
+              >
+                ${
+                  autoPlay
+                    ? esc(
+                        tr("auto_stop", {
+                          sec: autoDelaySec,
+                          rand: autoRandom ? tr("auto_rand_short") : "",
+                        })
+                      )
+                    : esc(tr("auto_start"))
+                }
+              </button>
+              <button
+                id="btn-auto-menu"
+                class="auto-split-caret ${autoPlay ? "primary" : ""} ${autoMenuOpen ? "open" : ""}"
+                title="${esc(tr("auto_menu_tooltip"))}"
+              ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
+              ${
+                autoMenuOpen
+                  ? `
+                <div class="auto-popover" id="auto-popover">
+                  <div class="auto-popover-section">
+                    <div class="auto-popover-title">${esc(tr("auto_duration_title"))}</div>
+                    <div class="auto-delay-grid">
+                      ${[3, 5, 8, 10, 15, 30]
+                        .map(
+                          (s) =>
+                            `<button type="button" class="${autoDelaySec === s ? "primary" : ""}" data-auto-delay="${s}">${s}s</button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                  <div class="auto-popover-section">
+                    <div class="auto-popover-title">${esc(tr("auto_order_title"))}</div>
+                    <div class="auto-mode-grid">
+                      <button type="button" class="${!autoRandom ? "primary" : ""}" data-auto-mode="seq">${esc(tr("auto_seq"))}</button>
+                      <button type="button" class="${autoRandom ? "primary" : ""}" data-auto-mode="rand">${esc(tr("auto_rand"))}</button>
+                    </div>
+                  </div>
+                  <div class="muted" style="font-size:11px;">
+                    ${
+                      autoRandom
+                        ? totalCatalogCount !== null
+                          ? esc(
+                              tr("auto_rand_count", {
+                                count: totalCatalogCount.toLocaleString(getLocale(currentLang())),
+                              })
+                            )
+                          : esc(tr("auto_rand_all"))
+                        : esc(tr("auto_video_hint"))
+                    }
+                  </div>
+                </div>
+              `
+                  : ""
+              }
+            </div>
+            <button id="btn-download-media" class="primary" ${state.downloadingMedia ? "disabled" : ""}>
+              ${state.downloadingMedia ? esc(tr("downloading_media")) : esc(tr("download"))}
+            </button>
+          </div>
+        </div>
+
+        ${autoPlay ? `<div class="autoplay-bar"><div class="autoplay-bar-fill" id="autoplay-bar-fill"></div></div>` : ""}
+
+        ${state.downloadStatusMsg ? `<div class="alert info">${esc(state.downloadStatusMsg)}</div>` : ""}
+
+        <div class="viewer-media">
+          ${
+            isVid
+              ? `<video id="viewer-video" src="${esc(post.file_url)}" controls autoplay ${autoPlay ? "" : "loop"}></video>`
+              : `<img src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" />`
+          }
+        </div>
+
+        <div class="muted" style="margin-bottom:6px;">${esc(tr("click_tag_hint"))}</div>
+        <div class="tag-chips">
+          ${post.tags
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((tTag) => `<span class="chip" data-search-tag="${esc(tTag)}">${esc(tTag)}</span>`)
+            .join("")}
+        </div>
+      </div>
+    `;
+
+    const step = async (delta: number) => {
+      const next = state.previewIndex + delta;
+      if (next >= 0 && next < state.previewList.length) {
+        state.previewIndex = next;
+        state.downloadStatusMsg = "";
+        const nextPost = state.previewList[next];
+        seenIds.add(nextPost.id);
+        invoke("set_viewer_title", { title: `Post #${nextPost.id} — Rust 34` }).catch(() => {});
+        if (delta > 0 && state.previewList.length - 1 - state.previewIndex <= 3 && hasMoreSeqPages) {
+          void loadNextSequentialPage();
+        }
+        renderViewer();
+      } else if (delta > 0 && hasMoreSeqPages) {
+        const loaded = await loadNextSequentialPage();
+        if (loaded && state.previewIndex < state.previewList.length - 1) {
+          state.previewIndex += 1;
+          state.downloadStatusMsg = "";
+          const nextPost = state.previewList[state.previewIndex];
+          seenIds.add(nextPost.id);
+          invoke("set_viewer_title", { title: `Post #${nextPost.id} — Rust 34` }).catch(() => {});
+          renderViewer();
+        }
+      }
+    };
+
+    document.getElementById("btn-artist-search")?.addEventListener("click", () => {
+      const q = resolveArtistQuery(post);
+      if (q) invoke("viewer_search_tag", { tag: q });
+    });
+
+    document.getElementById("btn-prev-preview")?.addEventListener("click", () => void step(-1));
+    document.getElementById("btn-next-preview")?.addEventListener("click", () => void step(1));
+
+    document.getElementById("btn-toggle-autoplay")?.addEventListener("click", () => {
+      autoPlay = !autoPlay;
+      autoMenuOpen = false;
+      renderViewer();
+    });
+
+    document.getElementById("btn-auto-menu")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      autoMenuOpen = !autoMenuOpen;
+      renderViewer();
+    });
+
+    document.getElementById("auto-popover")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>("[data-auto-delay]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        autoDelaySec = Number(btn.dataset.autoDelay) || 5;
+        renderViewer();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>("[data-auto-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        autoRandom = btn.dataset.autoMode === "rand";
+        prefetchedRandom = null;
+        if (autoRandom) {
+          void ensureTotalCount().then(() => {
+            prefetchNextRandom();
+            if (autoMenuOpen) renderViewer();
+          });
+        }
+        renderViewer();
+      });
+    });
+
+    document.getElementById("btn-download-media")?.addEventListener("click", async () => {
+      state.downloadingMedia = true;
+      state.downloadStatusMsg = "";
+      renderViewer();
+      try {
+        const savedPath = await invoke<string>("download_post_media", {
+          fileUrl: post.file_url || post.sample_url,
+          postId: post.id,
+        });
+        state.downloadStatusMsg = tr("saved_to", { path: savedPath });
+      } catch (err) {
+        state.downloadStatusMsg = tr("error_prefix", { err: String(err) });
+      } finally {
+        state.downloadingMedia = false;
+        renderViewer();
+      }
+    });
+
+    document.querySelectorAll<HTMLElement>("[data-search-tag]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const tag = chip.dataset.searchTag;
+        if (tag) invoke("viewer_search_tag", { tag });
+      });
+    });
+
+    if (autoPlay) {
+      scheduleAutoPlay(isVid);
+    }
+  };
+
+  window.addEventListener("click", () => {
+    if (autoMenuOpen) {
+      autoMenuOpen = false;
+      renderViewer();
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight") {
+      if (state.previewIndex < state.previewList.length - 1) {
+        state.previewIndex += 1;
+        state.downloadStatusMsg = "";
+        const p = state.previewList[state.previewIndex];
+        seenIds.add(p.id);
+        invoke("set_viewer_title", { title: `Post #${p.id} — Rust 34` }).catch(() => {});
+        if (state.previewList.length - 1 - state.previewIndex <= 3 && hasMoreSeqPages) {
+          void loadNextSequentialPage();
+        }
+        renderViewer();
+      } else if (hasMoreSeqPages) {
+        void loadNextSequentialPage().then((loaded) => {
+          if (loaded && state.previewIndex < state.previewList.length - 1) {
+            state.previewIndex += 1;
+            state.downloadStatusMsg = "";
+            const p = state.previewList[state.previewIndex];
+            seenIds.add(p.id);
+            invoke("set_viewer_title", { title: `Post #${p.id} — Rust 34` }).catch(() => {});
+            renderViewer();
+          }
+        });
+      }
+    } else if (e.key === "ArrowLeft" && state.previewIndex > 0) {
+      state.previewIndex -= 1;
+      state.downloadStatusMsg = "";
+      const p = state.previewList[state.previewIndex];
+      invoke("set_viewer_title", { title: `Post #${p.id} — Rust 34` }).catch(() => {});
+      renderViewer();
+    }
+  });
+
+  await listen<{
+    posts: R34Post[];
+    index: number;
+    query: string;
+    media_filter: string;
+    page: number;
+    limit: number;
+  }>("viewer-update", (ev) => {
+    state.previewList = ev.payload.posts;
+    state.previewIndex = ev.payload.index;
+    viewerQuery = ev.payload.query || "";
+    viewerMediaFilter = ev.payload.media_filter || "all";
+    viewerPage = ev.payload.page ?? 0;
+    viewerLimit = ev.payload.limit || 60;
+    hasMoreSeqPages = true;
+    seqPageLoading = null;
+    totalCatalogCount = null;
+    prefetchedRandom = null;
+    prefetchInFlight = null;
+    seenIds = new Set(
+      state.previewList[state.previewIndex] ? [state.previewList[state.previewIndex].id] : []
+    );
+    state.downloadStatusMsg = "";
+    state.downloadingMedia = false;
+    if (autoRandom) {
+      void ensureTotalCount().then(() => prefetchNextRandom());
+    }
+    renderViewer();
+  });
+
+  await listen<LocalSettings>("settings-updated", (ev) => {
+    state.settings = ev.payload;
+    document.documentElement.lang = currentLang();
+    applyTheme();
+    renderViewer();
+  });
+
+  try {
+    state.settings = await invoke<LocalSettings>("get_settings");
+    document.documentElement.lang = currentLang();
+    applyTheme();
+  } catch {
+    // ignore
+  }
+
+  try {
+    const initial = await invoke<{
+      posts: R34Post[];
+      index: number;
+      query: string;
+      media_filter: string;
+      page: number;
+      limit: number;
+    }>("get_viewer_state");
+    state.previewList = initial.posts;
+    state.previewIndex = initial.index;
+    viewerQuery = initial.query || "";
+    viewerMediaFilter = initial.media_filter || "all";
+    viewerPage = initial.page ?? 0;
+    viewerLimit = initial.limit || 60;
+    hasMoreSeqPages = true;
+    seenIds = new Set(
+      state.previewList[state.previewIndex] ? [state.previewList[state.previewIndex].id] : []
+    );
+  } catch {
+    state.previewList = [];
+    state.previewIndex = -1;
+  }
+  renderViewer();
+}
+
+async function init() {
+  if (IS_VIEWER_WINDOW) {
+    await initViewerWindow();
+    return;
+  }
+
+  await listen<string>("main-search-tag", (ev) => {
+    if (ev.payload) {
+      state.section = "posts";
+      state.postsQuery = ev.payload;
+      loadPosts(true);
+    }
+  });
+
+  await listen<DownloadProgressEvent>("tagger-download-progress", (ev) => {
+    state.downloadProgress = ev.payload;
+    const bar = document.getElementById("wd14-progress-fill");
+    const label = document.getElementById("wd14-progress-label");
+    if (bar && label) {
+      bar.style.width = `${ev.payload.percent.toFixed(1)}%`;
+      const dlMb = (ev.payload.downloaded_bytes / (1024 * 1024)).toFixed(1);
+      const totMb = (ev.payload.total_bytes / (1024 * 1024)).toFixed(1);
+      label.textContent = `${ev.payload.file} — ${dlMb} / ${totMb} Mo (${ev.payload.percent.toFixed(0)}%)`;
+    }
+  });
+
+  window.addEventListener("click", () => {
+    if (langMenuOpen) {
+      langMenuOpen = false;
+      render();
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (state.previewIndex < 0) return;
+    if (e.key === "Escape") {
+      closePreview();
+    } else if (e.key === "ArrowRight") {
+      stepPreview(1);
+    } else if (e.key === "ArrowLeft") {
+      stepPreview(-1);
+    }
+  });
+
+  try {
+    state.settings = await invoke<LocalSettings>("get_settings");
+    document.documentElement.lang = currentLang();
+    applyTheme();
+    state.models = await invoke<Wd14ModelInfo[]>("list_wd14_models");
+    state.auth = await invoke<AuthStatus>("get_auth_status");
+  } catch (err) {
+    state.loginError = String(err);
+  } finally {
+    state.loadingAuth = false;
+  }
+
+  render();
+
+  if (state.auth?.logged_in) {
+    refreshAccountData();
+    await loadPosts();
+  }
+}
+
+async function refreshAccountData() {
+  try {
+    state.profile = await invoke<AccountProfile>("get_account_profile");
+    render();
+  } catch (err) {
+    state.gridError = String(err);
+    render();
+  }
+}
+
+async function loadPosts(resetPage = false) {
+  if (resetPage) state.postsPage = 0;
+  state.loadingPosts = true;
+  state.postsError = "";
+  render();
+  try {
+    const query = buildEffectivePostsQuery();
+    state.posts = await invoke<R34Post[]>("search_posts", {
+      tags: query,
+      page: state.postsPage,
+      limit: state.postsLimit,
+    });
+    state.postsLoadedOnce = true;
+  } catch (err) {
+    state.postsError = String(err);
+  } finally {
+    state.loadingPosts = false;
+    render();
+    document.getElementById("main-content")?.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
+async function loadMyPosts() {
+  state.loadingGrid = true;
+  state.gridError = "";
+  render();
+  try {
+    state.myPosts = await invoke<R34Post[]>("get_my_posts", { page: 0, limit: 40 });
+  } catch (err) {
+    state.gridError = String(err);
+  } finally {
+    state.loadingGrid = false;
+    render();
+  }
+}
+
+async function loadFavorites() {
+  state.loadingGrid = true;
+  state.gridError = "";
+  render();
+  try {
+    state.favorites = await invoke<R34Post[]>("get_my_favorites", { page: 0, limit: 40 });
+  } catch (err) {
+    state.gridError = String(err);
+  } finally {
+    state.loadingGrid = false;
+    render();
+  }
+}
+
+function openPreview(
+  list: R34Post[],
+  index: number,
+  query: string,
+  mediaFilter: string,
+  page: number,
+  limit: number
+) {
+  invoke("open_viewer_window", {
+    posts: list,
+    index,
+    query,
+    mediaFilter,
+    page,
+    limit,
+  }).catch(() => {
+    // fallback to inline modal if native window creation fails
+    state.previewList = list;
+    state.previewIndex = index;
+    state.downloadStatusMsg = "";
+    state.downloadingMedia = false;
+    render();
+  });
+}
+
+function closePreview() {
+  state.previewIndex = -1;
+  state.previewList = [];
+  state.downloadStatusMsg = "";
+  render();
+}
+
+function stepPreview(delta: number) {
+  if (state.previewIndex < 0 || !state.previewList.length) return;
+  const next = state.previewIndex + delta;
+  if (next >= 0 && next < state.previewList.length) {
+    state.previewIndex = next;
+    state.downloadStatusMsg = "";
+    render();
+  }
+}
+
+function searchTagInPosts(tag: string) {
+  closePreview();
+  state.section = "posts";
+  state.postsQuery = tag;
+  loadPosts(true);
+}
+
+function render() {
+  if (state.loadingAuth) {
+    appEl.innerHTML = `<div class="login-shell"><div class="login-card"><h1>Rust 34</h1><p class="subtitle">${esc(tr("checking_auth"))}</p></div></div>`;
+    return;
+  }
+
+  if (!state.auth?.logged_in) {
+    renderLoginScreen();
+    return;
+  }
+
+  renderMainShell();
+}
+
+function renderLoginScreen() {
+  appEl.innerHTML = `
+    <div class="login-shell">
+      <div class="login-card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:10px;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <span class="brand-mark" style="width:44px; height:44px;">${rust34LogoSvg()}</span>
+            <div>
+              <h1 style="margin:0; line-height:1.15;">Rust 34</h1>
+              <div class="muted">A Rust-based Rule34 desktop client</div>
+            </div>
+          </div>
+          ${renderLangPicker("down")}
+        </div>
+        <p class="subtitle">${esc(tr("login_subtitle"))}</p>
+
+        ${state.loginError ? `<div class="alert error">${esc(state.loginError)}</div>` : ""}
+        ${state.loginInfo ? `<div class="alert info">${esc(state.loginInfo)}</div>` : ""}
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="inp-user-id">${esc(tr("user_id_label"))}</label>
+            <input id="inp-user-id" type="text" placeholder="e.g. 1234567" value="${esc(state.auth?.user_id || "")}" />
+          </div>
+          <div class="form-group">
+            <label for="inp-username">${esc(tr("username_label"))}</label>
+            <input id="inp-username" type="text" placeholder="${esc(tr("username_placeholder"))}" value="${esc(state.auth?.username || "")}" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="inp-api-key">${esc(tr("api_key_label"))}</label>
+          <input id="inp-api-key" type="password" placeholder="${esc(tr("api_key_placeholder"))}" />
+        </div>
+
+        <div style="display:flex; gap:10px; justify-content:space-between; margin-top:18px;">
+          <button id="btn-open-account-options" type="button">${esc(tr("open_options_site"))}</button>
+          <button id="btn-submit-login" class="primary" type="button">${esc(tr("verify_and_enter"))}</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  wireThemeBox();
+  wireLangPicker();
+
+  // Auto-split if user pastes full `&api_key=...&user_id=...`
+  document.getElementById("inp-api-key")?.addEventListener("input", (e) => {
+    const val = (e.target as HTMLInputElement).value;
+    if (val.includes("api_key=") && val.includes("user_id=")) {
+      const apiMatch = val.match(/api_key=([^&\s]+)/);
+      const uidMatch = val.match(/user_id=([^&\s]+)/);
+      if (apiMatch) (e.target as HTMLInputElement).value = apiMatch[1];
+      if (uidMatch) {
+        (document.getElementById("inp-user-id") as HTMLInputElement).value = uidMatch[1];
+      }
+    }
+  });
+
+  document.getElementById("btn-open-account-options")?.addEventListener("click", async () => {
+    try {
+      await invoke("open_rule34_account_page");
+    } catch (err) {
+      state.loginError = String(err);
+      render();
+    }
+  });
+
+  document.getElementById("btn-submit-login")?.addEventListener("click", async () => {
+    const user_id = (document.getElementById("inp-user-id") as HTMLInputElement).value.trim();
+    const username = (document.getElementById("inp-username") as HTMLInputElement).value.trim();
+    const api_key = (document.getElementById("inp-api-key") as HTMLInputElement).value.trim();
+
+    state.loginError = "";
+    state.loginInfo = tr("verifying_api");
+    render();
+
+    try {
+      const auth = await invoke<AuthStatus>("save_and_verify_credentials", {
+        creds: { username, user_id, api_key },
+      });
+      state.auth = auth;
+      state.loginInfo = "";
+      render();
+      refreshAccountData();
+      await loadPosts(true);
+    } catch (err) {
+      state.loginInfo = "";
+      state.loginError = String(err);
+      render();
+    }
+  });
+}
+
+function renderMainShell() {
+  const auth = state.auth!;
+  const currentPreview =
+    state.previewIndex >= 0 && state.previewIndex < state.previewList.length
+      ? state.previewList[state.previewIndex]
+      : null;
+
+  appEl.innerHTML = `
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">${rust34LogoSvg()}</span>
+          <div class="brand-text">
+            <span class="brand-title">Rust 34</span>
+            <span class="brand-sub">Rust-based Rule34 client</span>
+          </div>
+        </div>
+
+        <nav class="nav">
+          <button class="nav-btn ${state.section === "posts" ? "active" : ""}" data-nav="posts">
+            <span>Posts</span>
+            <span class="badge ok">API</span>
+          </button>
+          <button class="nav-btn ${state.section === "account" ? "active" : ""}" data-nav="account">
+            <span>My Account</span>
+            <span class="badge ok">User</span>
+          </button>
+          <button class="nav-btn ${state.section === "upload" ? "active" : ""}" data-nav="upload">
+            <span>Upload & WD14</span>
+            <span class="badge ok">AI</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="user-pill">
+            <div class="user-pill-info">
+              <strong><span class="user-status-dot" title="${esc(tr("api_connected"))}"></span>${esc(state.profile?.username || auth.username || `User #${auth.user_id}`)}</strong>
+              <div class="muted">ID: ${esc(auth.user_id)}</div>
+            </div>
+            <button
+              type="button"
+              class="gear-btn ${state.section === "settings" ? "active" : ""}"
+              data-nav="settings"
+              title="${esc(tr("nav_settings"))}"
+              aria-label="${esc(tr("nav_settings"))}"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="footer-actions">
+            <button id="btn-sidebar-donate" class="donate-nav-btn" type="button">♥ ${esc(tr("donate_btn"))}</button>
+            <button id="btn-logout" class="danger">${esc(tr("logout"))}</button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-content" id="main-content"></main>
+    </div>
+    ${currentPreview ? renderPreviewModal(currentPreview) : ""}
+  `;
+
+  document.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.section = btn.dataset.nav as MainSection;
+      state.settingsNotice = "";
+      render();
+      if (state.section === "posts" && !state.postsLoadedOnce) {
+        await loadPosts(true);
+      } else if (state.section === "settings" && !state.appPaths) {
+        try {
+          state.appPaths = await invoke<[string, string, string]>("get_app_paths");
+          render();
+        } catch {
+          // ignore
+        }
+      }
+    });
+  });
+
+  document.getElementById("btn-sidebar-donate")?.addEventListener("click", () => {
+    void invoke("open_donate_page");
+  });
+
+  wireThemeBox();
+  wireLangPicker();
+
+  document.getElementById("btn-logout")?.addEventListener("click", async () => {
+    await invoke("logout");
+    state.auth = null;
+    state.profile = null;
+    state.myPosts = [];
+    state.favorites = [];
+    state.posts = [];
+    state.postsLoadedOnce = false;
+    render();
+  });
+
+  if (currentPreview) {
+    wirePreviewModal(currentPreview);
+  }
+
+  const container = document.getElementById("main-content")!;
+  if (state.section === "posts") {
+    renderPostsSection(container);
+  } else if (state.section === "account") {
+    renderAccountSection(container);
+  } else if (state.section === "upload") {
+    renderUploadSection(container);
+  } else {
+    renderAppSettingsSection(container);
+  }
+}
+
+function renderAppSettingsSection(container: HTMLElement) {
+  const [dlDir, dataDir, osInfo] = state.appPaths || ["…", "…", "…"];
+  container.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h2>${esc(tr("nav_settings"))}</h2>
+        <div class="muted">${esc(tr("settings_subtitle"))}</div>
+      </div>
+      <button id="btn-reset-ui">${esc(tr("reset_settings_btn"))}</button>
+    </div>
+
+    ${state.settingsNotice ? `<div class="alert success">${esc(state.settingsNotice)}</div>` : ""}
+
+    <div class="settings-grid">
+      <div class="card">
+        <h3 style="margin-bottom:12px;">Theme &amp; ${esc(tr("language"))}</h3>
+        <div class="form-group">
+          ${renderThemeBox()}
+        </div>
+        <div class="lang-row" style="margin-top:12px;">
+          <label>${esc(tr("language"))}</label>
+          ${renderLangPicker("down")}
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px;">${esc(tr("folders_title"))}</h3>
+        <div class="form-group">
+          <label>${esc(tr("downloads_folder_label"))}</label>
+          <div class="path-row">
+            <span class="path-text" title="${esc(dlDir)}">${esc(dlDir)}</span>
+            <button id="btn-open-dl-dir" type="button" style="white-space:nowrap; padding:5px 10px;">${esc(tr("open_folder"))}</button>
+          </div>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>${esc(tr("data_folder_label"))}</label>
+          <div class="path-row">
+            <span class="path-text" title="${esc(dataDir)}">${esc(dataDir)}</span>
+            <button id="btn-open-data-dir" type="button" style="white-space:nowrap; padding:5px 10px;">${esc(tr("open_folder"))}</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:8px;">${esc(tr("support_title"))}</h3>
+        <p class="muted" style="margin-bottom:14px;">${esc(tr("report_bug_desc"))}</p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="btn-report-bug" class="primary" type="button">${esc(tr("report_bug_btn"))}</button>
+          <button id="btn-copy-diag" type="button">${esc(tr("copy_diag_btn"))}</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:8px;">♥ ${esc(tr("donate_title"))}</h3>
+        <p class="muted" style="margin-bottom:14px;">${esc(tr("donate_desc"))}</p>
+        <button id="btn-donate-paypal" class="primary" type="button">${esc(tr("donate_action"))}</button>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px;">
+          <span class="brand-mark" style="width:40px; height:40px;">${rust34LogoSvg()}</span>
+          <div>
+            <h3 style="margin:0;">Rust 34 <span class="muted">v0.1.0</span></h3>
+            <div class="muted">${esc(osInfo)} · Rust + Tauri v2 + ONNX WD14</div>
+          </div>
+        </div>
+        <p class="muted">${esc(tr("about_desc"))}</p>
+      </div>
+    </div>
+  `;
+
+  wireThemeBox();
+  wireLangPicker();
+
+  document.getElementById("btn-open-dl-dir")?.addEventListener("click", () => {
+    void invoke("open_downloads_folder");
+  });
+  document.getElementById("btn-open-data-dir")?.addEventListener("click", () => {
+    void invoke("open_data_folder");
+  });
+  document.getElementById("btn-report-bug")?.addEventListener("click", () => {
+    void invoke("open_bug_report_page");
+  });
+  document.getElementById("btn-donate-paypal")?.addEventListener("click", () => {
+    void invoke("open_donate_page");
+  });
+  document.getElementById("btn-copy-diag")?.addEventListener("click", async () => {
+    const diag = [
+      "App: Rust 34 v0.1.0",
+      `OS: ${osInfo}`,
+      `Language: ${currentLang()}`,
+      `Theme: ${state.settings.theme_mode} / ${state.settings.accent_color}`,
+      `WD14 Model: ${state.settings.selected_model_id}`,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(diag);
+      state.settingsNotice = tr("diag_copied");
+      render();
+    } catch {
+      // ignore
+    }
+  });
+  document.getElementById("btn-reset-ui")?.addEventListener("click", async () => {
+    state.settings = {
+      ...state.settings,
+      language: "en",
+      theme_mode: "system",
+      accent_color: "purple",
+      general_threshold: 0.35,
+      character_threshold: 0.85,
+    };
+    document.documentElement.lang = "en";
+    applyTheme();
+    await invoke("save_settings", { settings: state.settings }).catch(() => {});
+    state.settingsNotice = tr("reset_done");
+    render();
+  });
+}
+
+function renderPostsSection(container: HTMLElement) {
+  const visiblePosts = applyClientMediaFilter(state.posts);
+
+  container.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h2>Posts</h2>
+        <div class="muted">${esc(tr("posts_subtitle", { page: state.postsPage + 1, count: visiblePosts.length }))}</div>
+      </div>
+      <button id="btn-refresh-posts">${esc(tr("refresh"))}</button>
+    </div>
+
+    <div class="search-bar">
+      <div class="autocomplete-wrap">
+        <input
+          id="inp-posts-search"
+          class="search-input-clearable"
+          type="text"
+          value="${esc(state.postsQuery)}"
+          placeholder="${esc(tr("search_placeholder"))}"
+          autocomplete="off"
+        />
+        <button
+          id="btn-posts-clear-x"
+          type="button"
+          class="search-clear-x"
+          title="${esc(tr("clear_search"))}"
+          style="display:${state.postsQuery ? "flex" : "none"};"
+        >×</button>
+        <div id="posts-ac-list" class="autocomplete-list" style="display:none;"></div>
+      </div>
+      <button id="btn-posts-search" class="primary">${esc(tr("search"))}</button>
+      ${state.postsQuery ? `<button id="btn-posts-clear">${esc(tr("clear"))}</button>` : ""}
+    </div>
+
+    <div class="filters-bar">
+      <div class="filter-group">
+        <label for="flt-media">${esc(tr("media"))}</label>
+        <select id="flt-media">
+          <option value="all" ${state.postsMediaFilter === "all" ? "selected" : ""}>${esc(tr("media_all"))}</option>
+          <option value="image" ${state.postsMediaFilter === "image" ? "selected" : ""}>${esc(tr("media_images"))}</option>
+          <option value="gif" ${state.postsMediaFilter === "gif" ? "selected" : ""}>${esc(tr("media_gif"))}</option>
+          <option value="video" ${state.postsMediaFilter === "video" ? "selected" : ""}>${esc(tr("media_videos"))}</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label for="flt-rating">${esc(tr("rating"))}</label>
+        <select id="flt-rating">
+          <option value="all" ${state.postsRatingFilter === "all" ? "selected" : ""}>${esc(tr("rating_all"))}</option>
+          <option value="questionable" ${state.postsRatingFilter === "questionable" ? "selected" : ""}>Questionable (q)</option>
+          <option value="explicit" ${state.postsRatingFilter === "explicit" ? "selected" : ""}>Explicit (e)</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label for="flt-sort">${esc(tr("sort"))}</label>
+        <select id="flt-sort">
+          <option value="recent" ${state.postsSortFilter === "recent" ? "selected" : ""}>${esc(tr("sort_recent"))}</option>
+          <option value="score_desc" ${state.postsSortFilter === "score_desc" ? "selected" : ""}>${esc(tr("sort_score_desc"))}</option>
+          <option value="score_asc" ${state.postsSortFilter === "score_asc" ? "selected" : ""}>${esc(tr("sort_score_asc"))}</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label for="flt-limit">${esc(tr("per_page"))}</label>
+        <select id="flt-limit">
+          <option value="60" ${state.postsLimit === 60 ? "selected" : ""}>60</option>
+          <option value="120" ${state.postsLimit === 120 ? "selected" : ""}>120</option>
+          <option value="200" ${state.postsLimit === 200 ? "selected" : ""}>200</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label for="flt-ai">AI</label>
+        <select id="flt-ai">
+          <option value="on" ${state.postsAiFilter === "on" ? "selected" : ""}>${esc(tr("ai_all"))}</option>
+          <option value="off" ${state.postsAiFilter === "off" ? "selected" : ""}>${esc(tr("ai_off"))}</option>
+          <option value="only" ${state.postsAiFilter === "only" ? "selected" : ""}>${esc(tr("ai_only"))}</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="posts-results"></div>
+
+    <div class="pagination">
+      <button id="btn-prev-page" ${state.postsPage === 0 || state.loadingPosts ? "disabled" : ""}>${esc(tr("prev_page"))}</button>
+      <span class="muted">${esc(tr("page_num", { page: state.postsPage + 1 }))}</span>
+      <button id="btn-next-page" ${state.posts.length < state.postsLimit || state.loadingPosts ? "disabled" : ""}>${esc(tr("next_page"))}</button>
+    </div>
+  `;
+
+  const resultsEl = document.getElementById("posts-results")!;
+  if (state.loadingPosts) {
+    resultsEl.innerHTML = `<div class="card">${esc(tr("loading_posts"))}</div>`;
+  } else if (state.postsError) {
+    resultsEl.innerHTML = `<div class="alert error">${esc(state.postsError)}</div>`;
+  } else {
+    renderPostsGrid(
+      resultsEl,
+      visiblePosts,
+      tr("no_posts_found"),
+      false,
+      buildEffectivePostsQuery(),
+      state.postsMediaFilter,
+      state.postsPage,
+      state.postsLimit
+    );
+  }
+
+  // Search input + live autocomplete on last token
+  const searchInput = document.getElementById("inp-posts-search") as HTMLInputElement;
+  const acList = document.getElementById("posts-ac-list")!;
+  const clearXBtn = document.getElementById("btn-posts-clear-x") as HTMLButtonElement | null;
+
+  const triggerSearch = () => {
+    state.postsQuery = searchInput.value.trim();
+    acList.style.display = "none";
+    loadPosts(true);
+  };
+
+  clearXBtn?.addEventListener("click", () => {
+    state.postsQuery = "";
+    searchInput.value = "";
+    clearXBtn.style.display = "none";
+    acList.style.display = "none";
+    searchInput.focus();
+  });
+
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      triggerSearch();
+    }
+  });
+
+  searchInput.addEventListener("input", () => {
+    state.postsQuery = searchInput.value;
+    if (clearXBtn) clearXBtn.style.display = searchInput.value ? "flex" : "none";
+    if (autocompleteTimer) window.clearTimeout(autocompleteTimer);
+
+    const parts = searchInput.value.split(/\s+/);
+    const rawLast = parts[parts.length - 1] || "";
+    const isNegated = rawLast.startsWith("-");
+    const queryToken = isNegated ? rawLast.slice(1) : rawLast;
+
+    if (queryToken.length < 2) {
+      acList.style.display = "none";
+      return;
+    }
+
+    autocompleteTimer = window.setTimeout(async () => {
+      try {
+        const items = await invoke<TagSuggestion[]>("autocomplete_tags", { query: queryToken });
+        if (!items.length) {
+          acList.style.display = "none";
+          return;
+        }
+        acList.innerHTML = items
+          .slice(0, 12)
+          .map(
+            (item) =>
+              `<div class="autocomplete-item" data-posts-ac="${esc(item.value)}">
+                <span>${isNegated ? "-" : ""}${esc(item.value)}</span>
+                <span class="muted">${esc(item.label)}</span>
+              </div>`
+          )
+          .join("");
+        acList.style.display = "block";
+        acList.querySelectorAll<HTMLElement>("[data-posts-ac]").forEach((row) => {
+          row.addEventListener("click", () => {
+            const chosen = (isNegated ? "-" : "") + row.dataset.postsAc!;
+            parts[parts.length - 1] = chosen;
+            searchInput.value = parts.join(" ") + " ";
+            state.postsQuery = searchInput.value;
+            acList.style.display = "none";
+            searchInput.focus();
+          });
+        });
+      } catch {
+        acList.style.display = "none";
+      }
+    }, 200);
+  });
+
+  document.getElementById("btn-posts-search")?.addEventListener("click", triggerSearch);
+  document.getElementById("btn-refresh-posts")?.addEventListener("click", () => loadPosts(false));
+  document.getElementById("btn-posts-clear")?.addEventListener("click", () => {
+    state.postsQuery = "";
+    loadPosts(true);
+  });
+
+  document.getElementById("flt-media")?.addEventListener("change", (e) => {
+    state.postsMediaFilter = (e.target as HTMLSelectElement).value as MediaFilter;
+    loadPosts(true);
+  });
+  document.getElementById("flt-rating")?.addEventListener("change", (e) => {
+    state.postsRatingFilter = (e.target as HTMLSelectElement).value as RatingFilter;
+    loadPosts(true);
+  });
+  document.getElementById("flt-sort")?.addEventListener("change", (e) => {
+    state.postsSortFilter = (e.target as HTMLSelectElement).value as SortFilter;
+    loadPosts(true);
+  });
+  document.getElementById("flt-limit")?.addEventListener("change", (e) => {
+    state.postsLimit = Number((e.target as HTMLSelectElement).value) || 60;
+    loadPosts(true);
+  });
+  document.getElementById("flt-ai")?.addEventListener("change", (e) => {
+    state.postsAiFilter = (e.target as HTMLSelectElement).value as AiFilter;
+    loadPosts(true);
+  });
+
+  document.getElementById("btn-prev-page")?.addEventListener("click", () => {
+    if (state.postsPage > 0) {
+      state.postsPage -= 1;
+      loadPosts(false);
+    }
+  });
+  document.getElementById("btn-next-page")?.addEventListener("click", () => {
+    state.postsPage += 1;
+    loadPosts(false);
+  });
+}
+
+function renderAccountSection(container: HTMLElement) {
+  const p = state.profile;
+  container.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h2>My Account</h2>
+        <div class="muted">${esc(tr("account_subtitle"))}</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="btn-open-site-account">${esc(tr("open_options_site"))}</button>
+        <button id="btn-refresh-account" class="primary">${esc(tr("refresh"))}</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn ${state.accountTab === "overview" ? "active" : ""}" data-tab="overview">${esc(tr("tab_overview"))}</button>
+      <button class="tab-btn ${state.accountTab === "my-posts" ? "active" : ""}" data-tab="my-posts">${esc(tr("tab_my_posts", { count: p?.posts_count ?? "…" }))}</button>
+      <button class="tab-btn ${state.accountTab === "favorites" ? "active" : ""}" data-tab="favorites">${esc(tr("tab_favorites", { count: p?.favorites_count ?? "…" }))}</button>
+      <button class="tab-btn ${state.accountTab === "settings" ? "active" : ""}" data-tab="settings">${esc(tr("tab_settings"))}</button>
+    </div>
+
+    <div id="account-tab-body"></div>
+  `;
+
+  document.getElementById("btn-open-site-account")?.addEventListener("click", () => {
+    invoke("open_rule34_account_page");
+  });
+  document.getElementById("btn-refresh-account")?.addEventListener("click", async () => {
+    await refreshAccountData();
+    if (state.accountTab === "my-posts") await loadMyPosts();
+    if (state.accountTab === "favorites") await loadFavorites();
+  });
+
+  container.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.accountTab = btn.dataset.tab as AccountTab;
+      render();
+      if (state.accountTab === "my-posts" && state.myPosts.length === 0) {
+        await loadMyPosts();
+      } else if (state.accountTab === "favorites" && state.favorites.length === 0) {
+        await loadFavorites();
+      }
+    });
+  });
+
+  const body = document.getElementById("account-tab-body")!;
+  if (state.accountTab === "overview") {
+    body.innerHTML = `
+      <div class="stats-grid">
+        <div class="card">
+          <div class="stat-label">${esc(tr("stat_user"))}</div>
+          <div class="stat-value">${esc(p?.username || state.auth?.username || "—")}</div>
+          <div class="muted">User ID #${esc(state.auth?.user_id || "")}</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">${esc(tr("stat_api_status"))}</div>
+          <div class="stat-value" style="font-size:17px; margin-top:10px;">${esc(tr("api_connected"))}</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">${esc(tr("stat_my_posts"))}</div>
+          <div class="stat-value">${p ? p.posts_count : "…"}</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">${esc(tr("stat_favorites"))}</div>
+          <div class="stat-value">${p ? p.favorites_count : "…"}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:8px;">${esc(tr("quick_actions"))}</h3>
+        <p class="muted" style="margin-bottom:14px;">
+          ${esc(tr("quick_actions_desc"))}
+        </p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="primary" id="btn-go-upload">${esc(tr("btn_go_upload"))}</button>
+          <button id="btn-go-posts">${esc(tr("btn_go_posts"))}</button>
+          <button id="btn-go-myposts">${esc(tr("btn_go_myposts"))}</button>
+          <button id="btn-go-favs">${esc(tr("btn_go_favs"))}</button>
+        </div>
+      </div>
+    `;
+    document.getElementById("btn-go-upload")?.addEventListener("click", () => {
+      state.section = "upload";
+      render();
+    });
+    document.getElementById("btn-go-posts")?.addEventListener("click", () => {
+      state.section = "posts";
+      render();
+    });
+    document.getElementById("btn-go-myposts")?.addEventListener("click", async () => {
+      state.accountTab = "my-posts";
+      render();
+      await loadMyPosts();
+    });
+    document.getElementById("btn-go-favs")?.addEventListener("click", async () => {
+      state.accountTab = "favorites";
+      render();
+      await loadFavorites();
+    });
+  } else if (state.accountTab === "my-posts") {
+    renderPostsGrid(
+      body,
+      state.myPosts,
+      tr("empty_my_posts"),
+      true,
+      state.auth?.username ? `user:${state.auth.username}` : "",
+      "all",
+      0,
+      40
+    );
+  } else if (state.accountTab === "favorites") {
+    renderPostsGrid(
+      body,
+      state.favorites,
+      tr("empty_favorites"),
+      true,
+      state.auth?.user_id ? `fav:${state.auth.user_id}` : "",
+      "all",
+      0,
+      40
+    );
+  } else {
+    renderSettingsTab(body);
+  }
+}
+
+function renderPostsGrid(
+  container: HTMLElement,
+  rawPosts: R34Post[],
+  emptyMsg: string,
+  applyBlacklist: boolean,
+  sourceQuery: string,
+  sourceMediaFilter: string,
+  sourcePage: number,
+  sourceLimit: number
+) {
+  if (state.loadingGrid && applyBlacklist) {
+    container.innerHTML = `<div class="card">${esc(tr("loading_api"))}</div>`;
+    return;
+  }
+  if (state.gridError && applyBlacklist) {
+    container.innerHTML = `<div class="alert error">${esc(state.gridError)}</div>`;
+    return;
+  }
+
+  const posts = applyBlacklist ? filterBlacklisted(rawPosts) : rawPosts;
+  if (posts.length === 0) {
+    container.innerHTML = `<div class="card muted">${esc(emptyMsg)}</div>`;
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="posts-grid">
+      ${posts
+        .map((post, idx) => {
+          const mediaType = isVideoUrl(post.file_url)
+            ? "VIDEO"
+            : isGifUrl(post.file_url)
+              ? "GIF"
+              : "";
+          return `
+            <div class="post-card" data-post-idx="${idx}">
+              <div class="post-thumb-wrap">
+                <img src="${esc(post.preview_url || post.sample_url)}" loading="lazy" alt="Post #${post.id}" />
+                ${mediaType ? `<span class="media-badge">${mediaType}</span>` : ""}
+              </div>
+              <div class="post-meta">
+                <span>#${post.id}</span>
+                <span>★ ${post.score}</span>
+              </div>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+
+  container.querySelectorAll<HTMLElement>("[data-post-idx]").forEach((card) => {
+    card.addEventListener("click", () => {
+      const idx = Number(card.dataset.postIdx);
+      if (!Number.isNaN(idx) && posts[idx]) {
+        openPreview(posts, idx, sourceQuery, sourceMediaFilter, sourcePage, sourceLimit);
+      }
+    });
+  });
+}
+
+function renderSettingsTab(container: HTMLElement) {
+  container.innerHTML = `
+    <div class="card" style="max-width:680px;">
+      <h3 style="margin-bottom:10px;">${esc(tr("local_blacklist"))}</h3>
+      <p class="muted" style="margin-bottom:10px;">
+        ${esc(tr("blacklist_desc"))}
+      </p>
+      <div class="form-group">
+        <textarea id="inp-blacklist" rows="4" placeholder="ex: gore scat">${esc(state.settings.blacklist.join(" "))}</textarea>
+      </div>
+
+      <h3 style="margin:16px 0 10px;">${esc(tr("wd14_defaults"))}</h3>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="inp-gen-th">${esc(tr("general_threshold", { val: state.settings.general_threshold.toFixed(2) }))}</label>
+          <input id="inp-gen-th" type="range" min="0.1" max="0.9" step="0.05" value="${state.settings.general_threshold}" />
+        </div>
+        <div class="form-group">
+          <label for="inp-char-th">${esc(tr("character_threshold", { val: state.settings.character_threshold.toFixed(2) }))}</label>
+          <input id="inp-char-th" type="range" min="0.2" max="0.95" step="0.05" value="${state.settings.character_threshold}" />
+        </div>
+      </div>
+
+      <button id="btn-save-settings" class="primary">${esc(tr("save_settings"))}</button>
+      <span id="settings-saved-msg" class="muted" style="margin-left:10px;"></span>
+    </div>
+  `;
+
+  document.getElementById("btn-save-settings")?.addEventListener("click", async () => {
+    const raw = (document.getElementById("inp-blacklist") as HTMLTextAreaElement).value;
+    const blacklist = raw
+      .split(/\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const general_threshold = parseFloat((document.getElementById("inp-gen-th") as HTMLInputElement).value);
+    const character_threshold = parseFloat((document.getElementById("inp-char-th") as HTMLInputElement).value);
+
+    state.settings = {
+      ...state.settings,
+      blacklist,
+      general_threshold,
+      character_threshold,
+    };
+
+    await invoke("save_settings", { settings: state.settings });
+    const msg = document.getElementById("settings-saved-msg");
+    if (msg) msg.textContent = tr("settings_saved");
+  });
+}
+
+function renderUploadSection(container: HTMLElement) {
+  const activeModel = state.models.find((m) => m.id === state.settings.selected_model_id) || state.models[0];
+
+  container.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h2>${esc(tr("upload_title"))}</h2>
+        <div class="muted">${esc(tr("upload_subtitle"))}</div>
+      </div>
+    </div>
+
+    <div class="upload-layout">
+      <!-- Left column: File drop + WD14 AI Tagger -->
+      <div style="display:flex; flex-direction:column; gap:16px;">
+        <div class="card">
+          <div class="dropzone" id="dropzone">
+            <strong>${esc(tr("dropzone_title"))}</strong>
+            <div class="muted" style="margin-top:4px;">${esc(tr("dropzone_sub"))}</div>
+            <input id="file-input" type="file" accept="image/*,video/mp4,video/webm" style="display:none;" />
+          </div>
+
+          ${
+            state.selectedFileDataUrl
+              ? `
+            <div class="preview-media">
+              ${
+                state.isVideoFile
+                  ? `<video id="upload-preview-video" src="${state.selectedFileDataUrl}" controls loop muted></video>`
+                  : `<img src="${state.selectedFileDataUrl}" alt="Preview" />`
+              }
+            </div>
+            <div class="muted" style="margin-top:8px;">
+              ${esc(tr("file_label"))} <strong>${esc(state.selectedFile?.name || "")}</strong>
+              ${state.isVideoFile ? esc(tr("video_frame_note")) : ""}
+            </div>
+          `
+              : ""
+          }
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:10px;">${esc(tr("wd14_box_title"))}</h3>
+          <div class="form-group">
+            <label for="sel-wd14-model">${esc(tr("wd14_model_label"))}</label>
+            <select id="sel-wd14-model">
+              ${state.models
+                .map(
+                  (m) =>
+                    `<option value="${esc(m.id)}" ${m.id === activeModel?.id ? "selected" : ""}>
+                      ${esc(m.name)} (${m.approx_size_mb} MB) ${m.downloaded ? esc(tr("model_ready")) : esc(tr("model_to_download"))}
+                    </option>`
+                )
+                .join("")}
+            </select>
+            <div class="muted" style="margin-top:4px;">${esc(activeModel?.description || "")}</div>
+          </div>
+
+          <div style="display:flex; gap:10px; margin-bottom:10px;">
+            ${
+              activeModel && !activeModel.downloaded
+                ? `<button id="btn-download-model" class="primary" ${state.downloadingModelId ? "disabled" : ""}>
+                    ${state.downloadingModelId ? esc(tr("downloading")) : esc(tr("download_model", { name: activeModel.name }))}
+                  </button>`
+                : `<button id="btn-run-wd14" class="primary" ${!state.taggerFrameBase64 || state.runningTagger ? "disabled" : ""}>
+                    ${state.runningTagger ? esc(tr("analyzing_onnx")) : esc(tr("analyze_wd14"))}
+                  </button>`
+            }
+          </div>
+
+          ${
+            state.downloadingModelId
+              ? `
+            <div class="muted" id="wd14-progress-label">${esc(tr("preparing_download"))}</div>
+            <div class="progress-bar"><div class="progress-fill" id="wd14-progress-fill" style="width:0%;"></div></div>
+          `
+              : ""
+          }
+
+          ${state.taggerError ? `<div class="alert error" style="margin-top:10px;">${esc(state.taggerError)}</div>` : ""}
+
+          ${
+            state.prediction
+              ? `
+            <hr class="divider" />
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <strong>${esc(tr("wd14_results", { ms: state.prediction.elapsed_ms }))}</strong>
+              <button id="btn-apply-all-tags" class="primary" style="padding:5px 10px; font-size:12px;">${esc(tr("apply_all_tags"))}</button>
+            </div>
+            <div class="muted" style="margin-bottom:8px;">
+              ${esc(tr("suggested_rating"))} <strong>${state.prediction.suggested_rating.toUpperCase()}</strong>
+            </div>
+            ${
+              state.prediction.character_tags.length
+                ? `<div class="muted">${esc(tr("characters_label"))}</div>
+                   <div class="tag-chips" style="margin-bottom:10px;">
+                     ${state.prediction.character_tags
+                       .map(
+                         (tag) =>
+                           `<span class="chip character" data-add-tag="${esc(tag.name)}">+ ${esc(tag.name)} (${Math.round(tag.confidence * 100)}%)</span>`
+                       )
+                       .join("")}
+                   </div>`
+                : ""
+            }
+            <div class="muted">${esc(tr("general_tags_label", { count: state.prediction.general_tags.length }))}</div>
+            <div class="tag-chips">
+              ${state.prediction.general_tags
+                .map(
+                  (tag) =>
+                    `<span class="chip general" data-add-tag="${esc(tag.name)}">+ ${esc(tag.name)} (${Math.round(tag.confidence * 100)}%)</span>`
+                )
+                .join("")}
+            </div>
+          `
+              : ""
+          }
+        </div>
+      </div>
+
+      <!-- Right column: Tag Editor + Autocomplete + Open Upload -->
+      <div class="card">
+        <h3 style="margin-bottom:12px;">${esc(tr("metadata_title"))}</h3>
+
+        <div class="form-group autocomplete-wrap">
+          <label for="inp-tag-search">${esc(tr("add_tags_label"))}</label>
+          <input id="inp-tag-search" type="text" placeholder="${esc(tr("add_tags_placeholder"))}" autocomplete="off" />
+          <div id="autocomplete-list" class="autocomplete-list" style="display:none;"></div>
+        </div>
+
+        <div class="form-group">
+          <label>${esc(tr("selected_tags_label", { count: state.uploadTags.length }))}</label>
+          <div class="tag-chips" id="selected-tags-chips">
+            ${
+              state.uploadTags.length
+                ? state.uploadTags
+                    .map(
+                      (tag) =>
+                        `<span class="chip" data-remove-tag="${esc(tag)}">${esc(tag)} <span class="remove-x">×</span></span>`
+                    )
+                    .join("")
+                : `<span class="muted">${esc(tr("no_tags_yet"))}</span>`
+            }
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="sel-rating">Rating</label>
+            <select id="sel-rating">
+              <option value="q" ${state.uploadRating === "q" ? "selected" : ""}>Questionable (q)</option>
+              <option value="e" ${state.uploadRating === "e" ? "selected" : ""}>Explicit (e)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="inp-title" style="display:flex; justify-content:space-between; align-items:center;">
+              <span>${esc(tr("title_label"))}</span>
+              <button id="btn-gen-title" type="button" style="padding:2px 8px; font-size:11px;">${esc(tr("generate_btn"))}</button>
+            </label>
+            <input id="inp-title" type="text" value="${esc(state.uploadTitle)}" placeholder="${esc(tr("title_placeholder"))}" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="inp-source">${esc(tr("source_label"))}</label>
+          <input id="inp-source" type="url" value="${esc(state.uploadSource)}" placeholder="https://..." />
+        </div>
+
+        ${state.uploadNotice ? `<div class="alert success">${esc(state.uploadNotice)}</div>` : ""}
+
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <button id="btn-copy-and-open-upload" class="primary" style="width:100%; padding:11px;" ${
+            state.uploadTags.length === 0 ? "disabled" : ""
+          }>
+            ${esc(tr("copy_and_open_upload", { count: state.uploadTags.length }))}
+          </button>
+          <button id="btn-copy-title" style="width:100%; padding:8px;" ${!state.uploadTitle ? "disabled" : ""}>
+            ${esc(tr("copy_title"))}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Wire dropzone & file input
+  const dropzone = document.getElementById("dropzone")!;
+  const fileInput = document.getElementById("file-input") as HTMLInputElement;
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("dragover");
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) handleSelectedFile(file);
+  });
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    if (file) handleSelectedFile(file);
+  });
+
+  document.getElementById("sel-wd14-model")?.addEventListener("change", async (e) => {
+    state.settings.selected_model_id = (e.target as HTMLSelectElement).value;
+    await invoke("save_settings", { settings: state.settings });
+    render();
+  });
+
+  document.getElementById("btn-download-model")?.addEventListener("click", async () => {
+    if (!activeModel) return;
+    state.downloadingModelId = activeModel.id;
+    state.taggerError = "";
+    render();
+    try {
+      await invoke("download_wd14_model", { modelId: activeModel.id });
+      state.models = await invoke<Wd14ModelInfo[]>("list_wd14_models");
+    } catch (err) {
+      state.taggerError = String(err);
+    } finally {
+      state.downloadingModelId = null;
+      render();
+    }
+  });
+
+  document.getElementById("btn-run-wd14")?.addEventListener("click", async () => {
+    if (!activeModel || !state.taggerFrameBase64) return;
+    state.runningTagger = true;
+    state.taggerError = "";
+    render();
+    try {
+      const pred = await invoke<TaggerPrediction>("run_wd14_tagger", {
+        modelId: activeModel.id,
+        imageBase64: state.taggerFrameBase64,
+        generalThreshold: state.settings.general_threshold,
+        characterThreshold: state.settings.character_threshold,
+      });
+      state.prediction = pred;
+      state.uploadRating = pred.suggested_rating === "q" ? "q" : "e";
+      const autoTitle = generateAutoTitle(pred, state.uploadTags);
+      if (autoTitle) state.uploadTitle = autoTitle;
+    } catch (err) {
+      state.taggerError = String(err);
+    } finally {
+      state.runningTagger = false;
+      render();
+    }
+  });
+
+  document.getElementById("btn-apply-all-tags")?.addEventListener("click", () => {
+    if (!state.prediction) return;
+    const all = [
+      ...state.prediction.character_tags.map((t) => t.name),
+      ...state.prediction.general_tags.map((t) => t.name),
+    ];
+    for (const tag of all) {
+      if (!state.uploadTags.includes(tag)) state.uploadTags.push(tag);
+    }
+    render();
+  });
+
+  container.querySelectorAll<HTMLElement>("[data-add-tag]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const tag = el.dataset.addTag!;
+      if (!state.uploadTags.includes(tag)) {
+        state.uploadTags.push(tag);
+        render();
+      }
+    });
+  });
+
+  container.querySelectorAll<HTMLElement>("[data-remove-tag]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const tag = el.dataset.removeTag!;
+      state.uploadTags = state.uploadTags.filter((t) => t !== tag);
+      render();
+    });
+  });
+
+  // Autocomplete input
+  const tagInput = document.getElementById("inp-tag-search") as HTMLInputElement;
+  const acList = document.getElementById("autocomplete-list")!;
+
+  tagInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      const val = tagInput.value.trim();
+      if (val) {
+        e.preventDefault();
+        for (const t of val.split(/\s+/)) {
+          if (t && !state.uploadTags.includes(t)) state.uploadTags.push(t);
+        }
+        tagInput.value = "";
+        acList.style.display = "none";
+        render();
+      }
+    }
+  });
+
+  tagInput.addEventListener("input", () => {
+    const q = tagInput.value.trim();
+    if (autocompleteTimer) window.clearTimeout(autocompleteTimer);
+    if (q.length < 2) {
+      acList.style.display = "none";
+      return;
+    }
+    autocompleteTimer = window.setTimeout(async () => {
+      try {
+        const items = await invoke<TagSuggestion[]>("autocomplete_tags", { query: q });
+        if (!items.length) {
+          acList.style.display = "none";
+          return;
+        }
+        acList.innerHTML = items
+          .slice(0, 12)
+          .map(
+            (item) =>
+              `<div class="autocomplete-item" data-ac-val="${esc(item.value)}">
+                <span>${esc(item.value)}</span>
+                <span class="muted">${esc(item.label)}</span>
+              </div>`
+          )
+          .join("");
+        acList.style.display = "block";
+        acList.querySelectorAll<HTMLElement>("[data-ac-val]").forEach((row) => {
+          row.addEventListener("click", () => {
+            const v = row.dataset.acVal!;
+            if (!state.uploadTags.includes(v)) state.uploadTags.push(v);
+            tagInput.value = "";
+            acList.style.display = "none";
+            render();
+          });
+        });
+      } catch {
+        acList.style.display = "none";
+      }
+    }, 200);
+  });
+
+  document.getElementById("sel-rating")?.addEventListener("change", (e) => {
+    state.uploadRating = (e.target as HTMLSelectElement).value as "q" | "e";
+  });
+  document.getElementById("inp-title")?.addEventListener("input", (e) => {
+    state.uploadTitle = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById("btn-gen-title")?.addEventListener("click", () => {
+    const autoTitle = generateAutoTitle(state.prediction, state.uploadTags);
+    if (autoTitle) {
+      state.uploadTitle = autoTitle;
+      render();
+    }
+  });
+  document.getElementById("inp-source")?.addEventListener("input", (e) => {
+    state.uploadSource = (e.target as HTMLInputElement).value;
+  });
+
+  document.getElementById("btn-copy-and-open-upload")?.addEventListener("click", async () => {
+    const tagStr = state.uploadTags.join(" ");
+    try {
+      await navigator.clipboard.writeText(tagStr);
+    } catch {
+      // ignore clipboard error
+    }
+    await invoke("open_rule34_upload_page");
+    state.uploadNotice = tr("tags_copied_notice", { count: state.uploadTags.length });
+    render();
+  });
+
+  document.getElementById("btn-copy-title")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(state.uploadTitle);
+      state.uploadNotice = tr("title_copied_notice");
+      render();
+    } catch {
+      // ignore
+    }
+  });
+}
+
+function handleSelectedFile(file: File) {
+  if (state.selectedFileDataUrl && state.selectedFileDataUrl.startsWith("blob:")) {
+    URL.revokeObjectURL(state.selectedFileDataUrl);
+  }
+  state.selectedFile = file;
+  state.prediction = null;
+  state.taggerError = "";
+  state.uploadNotice = "";
+  state.isVideoFile = file.type.startsWith("video/");
+
+  // Zero-copy object URL for instant preview of large images/videos
+  const objectUrl = URL.createObjectURL(file);
+  state.selectedFileDataUrl = objectUrl;
+  state.taggerFrameBase64 = null;
+  render();
+
+  if (!state.isVideoFile) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      state.taggerFrameBase64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      render();
+    };
+    reader.readAsDataURL(file);
+  } else {
+    const videoEl = document.getElementById("upload-preview-video") as HTMLVideoElement | null;
+    if (videoEl) {
+      videoEl.addEventListener(
+        "loadeddata",
+        () => {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = videoEl.videoWidth || 640;
+            canvas.height = videoEl.videoHeight || 640;
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+              const pngDataUrl = canvas.toDataURL("image/png");
+              state.taggerFrameBase64 = pngDataUrl.split(",")[1];
+              render();
+            }
+          } catch {
+            // ignore frame extraction failure
+          }
+        },
+        { once: true }
+      );
+    }
+  }
+}
+
+function renderPreviewModal(post: R34Post): string {
+  const isVid = isVideoUrl(post.file_url);
+  const hasPrev = state.previewIndex > 0;
+  const hasNext = state.previewIndex < state.previewList.length - 1;
+
+  return `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div class="modal-title-meta" title="Post #${post.id} · ★ ${post.score} · ${post.width}×${post.height}${post.owner ? ` · ${tr("by_author")} ${esc(post.owner)}` : ""}">
+            <strong>Post #${post.id}</strong>
+            <span class="muted"> · ★ ${post.score} · ${post.width}×${post.height}${post.owner ? ` · ${esc(tr("by_author"))} ${esc(post.owner)}` : ""}</span>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-prev-preview" ${!hasPrev ? "disabled" : ""}>←</button>
+            <button id="btn-next-preview" ${!hasNext ? "disabled" : ""}>→</button>
+            <button id="btn-download-media" class="primary" ${state.downloadingMedia ? "disabled" : ""}>
+              ${state.downloadingMedia ? esc(tr("downloading_media")) : esc(tr("download"))}
+            </button>
+            <button id="btn-close-modal">×</button>
+          </div>
+        </div>
+
+        ${state.downloadStatusMsg ? `<div class="alert info">${esc(state.downloadStatusMsg)}</div>` : ""}
+
+        <div class="modal-media">
+          ${
+            isVid
+              ? `<video src="${esc(post.file_url)}" controls autoplay loop></video>`
+              : `<img src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" />`
+          }
+        </div>
+
+        <div class="muted" style="margin-bottom:6px;">${esc(tr("click_tag_hint"))}</div>
+        <div class="tag-chips">
+          ${post.tags
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((tag) => `<span class="chip" data-search-tag="${esc(tag)}">${esc(tag)}</span>`)
+            .join("")}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function wirePreviewModal(post: R34Post) {
+  document.getElementById("modal-backdrop")?.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).id === "modal-backdrop") closePreview();
+  });
+  document.getElementById("btn-close-modal")?.addEventListener("click", closePreview);
+  document.getElementById("btn-prev-preview")?.addEventListener("click", () => stepPreview(-1));
+  document.getElementById("btn-next-preview")?.addEventListener("click", () => stepPreview(1));
+
+  document.getElementById("btn-download-media")?.addEventListener("click", async () => {
+    state.downloadingMedia = true;
+    state.downloadStatusMsg = "";
+    render();
+    try {
+      const savedPath = await invoke<string>("download_post_media", {
+        fileUrl: post.file_url || post.sample_url,
+        postId: post.id,
+      });
+      state.downloadStatusMsg = tr("saved_to", { path: savedPath });
+    } catch (err) {
+      state.downloadStatusMsg = tr("error_prefix", { err: String(err) });
+    } finally {
+      state.downloadingMedia = false;
+      render();
+    }
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-search-tag]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const tag = chip.dataset.searchTag;
+      if (tag) searchTagInPosts(tag);
+    });
+  });
+}
+
+init();

@@ -1,0 +1,154 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Credentials {
+    pub username: String,
+    pub user_id: String,
+    pub api_key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthStatus {
+    pub logged_in: bool,
+    pub username: String,
+    pub user_id: String,
+    pub api_verified: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountProfile {
+    pub username: String,
+    pub user_id: String,
+    pub posts_count: usize,
+    pub favorites_count: usize,
+    pub account_level: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct R34Post {
+    pub id: u64,
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default)]
+    pub score: i64,
+    #[serde(default)]
+    pub rating: String,
+    #[serde(default)]
+    pub owner: String,
+    #[serde(default)]
+    pub tags: String,
+    #[serde(default)]
+    pub file_url: String,
+    #[serde(default)]
+    pub sample_url: String,
+    #[serde(default)]
+    pub preview_url: String,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub change: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TagSuggestion {
+    pub value: String,
+    pub label: String,
+    #[serde(default, rename = "type")]
+    pub tag_type: String,
+}
+
+fn default_language() -> String {
+    "en".to_string()
+}
+
+fn default_theme_mode() -> String {
+    "system".to_string()
+}
+
+fn default_accent_color() -> String {
+    "purple".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalSettings {
+    pub blacklist: Vec<String>,
+    pub selected_model_id: String,
+    pub general_threshold: f32,
+    pub character_threshold: f32,
+    #[serde(default = "default_language")]
+    pub language: String,
+    #[serde(default = "default_theme_mode")]
+    pub theme_mode: String,
+    #[serde(default = "default_accent_color")]
+    pub accent_color: String,
+}
+
+impl Default for LocalSettings {
+    fn default() -> Self {
+        Self {
+            blacklist: vec![],
+            selected_model_id: "wd-swinv2-tagger-v3".to_string(),
+            general_threshold: 0.35,
+            character_threshold: 0.85,
+            language: default_language(),
+            theme_mode: default_theme_mode(),
+            accent_color: default_accent_color(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Wd14ModelInfo {
+    pub id: String,
+    pub name: String,
+    pub repo: String,
+    pub description: String,
+    pub approx_size_mb: u32,
+    pub downloaded: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadProgressEvent {
+    pub model_id: String,
+    pub file: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PredictedTag {
+    pub name: String,
+    pub confidence: f32,
+    /// "general" | "character" | "rating"
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaggerPrediction {
+    pub model_id: String,
+    pub suggested_rating: String,
+    pub rating_scores: Vec<PredictedTag>,
+    pub character_tags: Vec<PredictedTag>,
+    pub general_tags: Vec<PredictedTag>,
+    pub elapsed_ms: u128,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ViewerPayload {
+    pub posts: Vec<R34Post>,
+    pub index: usize,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub media_filter: String,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub limit: u32,
+}
