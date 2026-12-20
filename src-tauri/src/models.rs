@@ -86,6 +86,10 @@ pub struct LocalSettings {
     pub theme_mode: String,
     #[serde(default = "default_accent_color")]
     pub accent_color: String,
+    #[serde(default)]
+    pub recent_searches: Vec<String>,
+    #[serde(default)]
+    pub pinned_tags: Vec<String>,
 }
 
 impl Default for LocalSettings {
@@ -98,6 +102,8 @@ impl Default for LocalSettings {
             language: default_language(),
             theme_mode: default_theme_mode(),
             accent_color: default_accent_color(),
+            recent_searches: vec![],
+            pinned_tags: vec![],
         }
     }
 }
@@ -165,6 +171,15 @@ pub struct PostCollection {
     pub created_at: u64,
     #[serde(default)]
     pub posts: Vec<R34Post>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CollectionDownloadProgress {
+    pub done: usize,
+    pub total: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub folder: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

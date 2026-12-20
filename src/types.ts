@@ -50,6 +50,8 @@ export interface LocalSettings {
   language: string;
   theme_mode: string;
   accent_color: string;
+  recent_searches?: string[];
+  pinned_tags?: string[];
 }
 
 export interface Wd14ModelInfo {
@@ -89,4 +91,12 @@ export interface PostCollection {
   name: string;
   created_at: number;
   posts: R34Post[];
+}
+
+export interface CollectionDownloadProgress {
+  done: number;
+  total: number;
+  skipped: number;
+  failed: number;
+  folder: string;
 }

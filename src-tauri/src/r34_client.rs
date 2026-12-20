@@ -44,6 +44,7 @@ impl R34Client {
         let resp = self
             .http
             .get(&url)
+            .timeout(Duration::from_secs(20))
             .send()
             .await
             .map_err(|e| format!("Erreur réseau vers api.rule34.xxx: {e}"))?;
@@ -100,6 +101,7 @@ impl R34Client {
         let resp = self
             .http
             .get(&url)
+            .timeout(Duration::from_secs(20))
             .send()
             .await
             .map_err(|e| format!("Erreur requête posts: {e}"))?;
@@ -148,7 +150,12 @@ impl R34Client {
                     "{API_BASE}/index.php?page=dapi&s=post&q=index&json=1&id={id}&user_id={uid_enc}&api_key={key_enc}"
                 );
                 async move {
-                    let resp = http.get(&url).send().await.ok()?;
+                    let resp = http
+                        .get(&url)
+                        .timeout(Duration::from_secs(15))
+                        .send()
+                        .await
+                        .ok()?;
                     let body = resp.text().await.ok()?;
                     let trimmed = body.trim();
                     if trimmed.is_empty() {
@@ -226,6 +233,7 @@ impl R34Client {
         let resp = self
             .http
             .get(&url)
+            .timeout(Duration::from_secs(20))
             .send()
             .await
             .map_err(|e| format!("Erreur comptage posts: {e}"))?;
@@ -340,21 +348,23 @@ impl R34Client {
 
     pub async fn fetch_account_profile(&self, creds: &Credentials) -> Result<AccountProfile, String> {
         let username = creds.username.trim().to_string();
+        let fav_query = format!("fav:{}", creds.user_id.trim());
 
-        let posts_count = if !username.is_empty() {
-            self.fetch_posts_by_tags(creds, &format!("user:{username}"), 0, 100)
-                .await
-                .map(|p| p.len())
-                .unwrap_or(0)
+        let (posts_count, favorites_count) = if !username.is_empty() {
+            let user_query = format!("user:{username}");
+            let (p, f) = tokio::join!(
+                self.count_posts_by_tags(creds, &user_query),
+                self.count_posts_by_tags(creds, &fav_query)
+            );
+            (p.unwrap_or(0) as usize, f.unwrap_or(0) as usize)
         } else {
-            0
+            (
+                0,
+                self.count_posts_by_tags(creds, &fav_query)
+                    .await
+                    .unwrap_or(0) as usize,
+            )
         };
-
-        let favorites_count = self
-            .fetch_posts_by_tags(creds, &format!("fav:{}", creds.user_id.trim()), 0, 100)
-            .await
-            .map(|p| p.len())
-            .unwrap_or(0);
 
         Ok(AccountProfile {
             username: if username.is_empty() {
@@ -383,6 +393,7 @@ impl R34Client {
         let resp = self
             .http
             .get(&url)
+            .timeout(Duration::from_secs(12))
             .send()
             .await
             .map_err(|e| format!("Erreur autocomplétion: {e}"))?;
@@ -447,5 +458,30 @@ impl R34Client {
         file.flush().map_err(|e| format!("Flush fichier: {e}"))?;
 
         Ok(dest.to_string_lossy().to_string())
+    }
+
+    /// Downloads a media file only if it does not already exist on disk.
+    /// Returns Ok(true) if downloaded, Ok(false) if skipped (already exists).
+    pub async fn download_media_if_missing(
+        &self,
+        file_url: &str,
+        post_id: u64,
+        target_dir: &Path,
+    ) -> Result<bool, String> {
+        let ext = file_url
+            .split('?')
+            .next()
+            .unwrap_or(file_url)
+            .rsplit('.')
+            .next()
+            .filter(|e| e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or("bin");
+        let dest = target_dir.join(format!("r34_{post_id}.{ext}"));
+        if dest.exists() && fs::metadata(&dest).map(|m| m.len() > 0).unwrap_or(false) {
+            return Ok(false);
+        }
+        self.download_media_to_dir(file_url, post_id, target_dir)
+            .await?;
+        Ok(true)
     }
 }

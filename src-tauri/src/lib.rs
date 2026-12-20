@@ -4,8 +4,9 @@ mod storage;
 mod tagger;
 
 use models::{
-    AccountProfile, AuthStatus, Credentials, LocalSettings, PostCollection, R34Post, TagSuggestion,
-    TaggerPrediction, UpdateInfo, ViewerPayload, Wd14ModelInfo,
+    AccountProfile, AuthStatus, CollectionDownloadProgress, Credentials, LocalSettings,
+    PostCollection, R34Post, TagSuggestion, TaggerPrediction, UpdateInfo, ViewerPayload,
+    Wd14ModelInfo,
 };
 use r34_client::R34Client;
 use std::path::PathBuf;
@@ -481,6 +482,93 @@ async fn download_post_media(
 }
 
 #[tauri::command]
+async fn download_collection_media(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    collection_name: String,
+    posts: Vec<R34Post>,
+) -> Result<CollectionDownloadProgress, String> {
+    use futures_util::stream::{self, StreamExt};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let safe_name: String = collection_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    let folder_name = if safe_name.is_empty() {
+        "Collection".to_string()
+    } else {
+        safe_name
+    };
+    let target_dir = state.download_dir.join(&folder_name);
+    let _ = std::fs::create_dir_all(&target_dir);
+
+    let total = posts.len();
+    let done = Arc::new(AtomicUsize::new(0));
+    let skipped = Arc::new(AtomicUsize::new(0));
+    let failed = Arc::new(AtomicUsize::new(0));
+    let folder_str = target_dir.to_string_lossy().to_string();
+
+    let client = state.client.clone();
+    stream::iter(posts.into_iter())
+        .map(|p| {
+            let client = client.clone();
+            let dir = target_dir.clone();
+            let app = app.clone();
+            let done = Arc::clone(&done);
+            let skipped = Arc::clone(&skipped);
+            let failed = Arc::clone(&failed);
+            let folder_str = folder_str.clone();
+            async move {
+                let url = if !p.file_url.is_empty() {
+                    p.file_url
+                } else {
+                    p.sample_url
+                };
+                match client.download_media_if_missing(&url, p.id, &dir).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        skipped.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(_) => {
+                        failed.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+                let _ = app.emit(
+                    "collection-download-progress",
+                    CollectionDownloadProgress {
+                        done: d,
+                        total,
+                        skipped: skipped.load(Ordering::Relaxed),
+                        failed: failed.load(Ordering::Relaxed),
+                        folder: folder_str,
+                    },
+                );
+            }
+        })
+        .buffer_unordered(3)
+        .collect::<Vec<()>>()
+        .await;
+
+    Ok(CollectionDownloadProgress {
+        done: done.load(Ordering::Relaxed),
+        total,
+        skipped: skipped.load(Ordering::Relaxed),
+        failed: failed.load(Ordering::Relaxed),
+        folder: folder_str,
+    })
+}
+
+#[tauri::command]
 async fn autocomplete_tags(
     state: State<'_, AppState>,
     query: String,
@@ -724,6 +812,7 @@ pub fn run() {
             count_posts,
             get_random_post,
             download_post_media,
+            download_collection_media,
             autocomplete_tags,
             get_settings,
             save_settings,

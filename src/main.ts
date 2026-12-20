@@ -4,6 +4,7 @@ import { flagSvg, getLocale, LANGUAGES, normalizeLang, t, type I18nKey, type Lan
 import type {
   AccountProfile,
   AuthStatus,
+  CollectionDownloadProgress,
   DownloadProgressEvent,
   LocalSettings,
   PostCollection,
@@ -94,6 +95,8 @@ interface AppState {
   collectionError: string;
   showImportCollection: boolean;
   importingCollection: boolean;
+  colDownloadProgress: CollectionDownloadProgress | null;
+  downloadingCollection: boolean;
   previewCollectionMode: boolean;
   previewAutoPlay: boolean;
   previewAutoDelaySec: number;
@@ -170,6 +173,8 @@ const state: AppState = {
   collectionError: "",
   showImportCollection: false,
   importingCollection: false,
+  colDownloadProgress: null,
+  downloadingCollection: false,
   previewCollectionMode: false,
   previewAutoPlay: false,
   previewAutoDelaySec: 5,
@@ -181,6 +186,67 @@ const state: AppState = {
 const appEl = document.getElementById("app")!;
 let autocompleteTimer: number | null = null;
 let langMenuOpen = false;
+let postsRequestSeq = 0;
+
+let sfwBlurEnabled = localStorage.getItem("rust34_sfw_blur") === "1";
+
+function applySfwBlur() {
+  document.documentElement.classList.toggle("sfw-blur", sfwBlurEnabled);
+  document.querySelectorAll<HTMLButtonElement>("[data-sfw-blur-btn]").forEach((btn) => {
+    btn.classList.toggle("primary", sfwBlurEnabled);
+  });
+}
+
+function toggleSfwBlur() {
+  sfwBlurEnabled = !sfwBlurEnabled;
+  localStorage.setItem("rust34_sfw_blur", sfwBlurEnabled ? "1" : "0");
+  applySfwBlur();
+}
+
+window.addEventListener("storage", (e) => {
+  if (e.key === "rust34_sfw_blur") {
+    sfwBlurEnabled = e.newValue === "1";
+    applySfwBlur();
+  }
+});
+applySfwBlur();
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
+
+function preloadNextPostImage(list: R34Post[], index: number) {
+  const next = list[index + 1];
+  if (!next) return;
+  const url = next.file_url || next.sample_url;
+  if (url && !isVideoUrl(url)) {
+    const img = new Image();
+    img.src = url;
+  }
+}
+
+function recordRecentSearch(query: string) {
+  const q = query.trim();
+  if (!q) return;
+  const prev = state.settings.recent_searches || [];
+  const next = [q, ...prev.filter((item) => item !== q)].slice(0, 8);
+  state.settings = { ...state.settings, recent_searches: next };
+  void invoke("save_settings", { settings: state.settings }).catch(() => {});
+}
+
+function togglePinTag(query: string) {
+  const q = query.trim();
+  if (!q) return;
+  const prev = state.settings.pinned_tags || [];
+  const exists = prev.includes(q);
+  const next = exists ? prev.filter((item) => item !== q) : [q, ...prev].slice(0, 12);
+  state.settings = { ...state.settings, pinned_tags: next };
+  void invoke("save_settings", { settings: state.settings }).catch(() => {});
+  render();
+}
 
 function currentLang(): Lang {
   return normalizeLang(state.settings.language);
@@ -820,6 +886,7 @@ async function initViewerWindow() {
       zoomMode = "fit";
       zoomLevel = 1;
     }
+    preloadNextPostImage(state.previewList, state.previewIndex);
 
     const isVid = isVideoUrl(post.file_url);
     const hasPrev = state.previewIndex > 0;
@@ -1260,6 +1327,28 @@ async function initViewerWindow() {
   });
 
   window.addEventListener("keydown", (e) => {
+    if (isTypingTarget(e.target)) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (autoPlay) {
+        autoPlay = false;
+        renderViewer();
+      } else {
+        const vid = document.getElementById("viewer-video") as HTMLVideoElement | null;
+        if (vid) {
+          if (vid.paused) void vid.play().catch(() => {});
+          else vid.pause();
+        } else if (state.previewList.length > 1 || (!collectionMode && hasMoreSeqPages)) {
+          autoPlay = true;
+          renderViewer();
+        }
+      }
+      return;
+    }
+    if (e.key === "b" || e.key === "B") {
+      toggleSfwBlur();
+      return;
+    }
     if (e.key === "ArrowRight") {
       if (state.previewIndex < state.previewList.length - 1) {
         state.previewIndex += 1;
@@ -1425,6 +1514,21 @@ async function init() {
     }
   });
 
+  await listen<CollectionDownloadProgress>("collection-download-progress", (ev) => {
+    state.colDownloadProgress = ev.payload;
+    const label = document.getElementById("col-dl-progress-label");
+    const fill = document.getElementById("col-dl-progress-fill");
+    if (label) {
+      label.textContent = tr("collection_downloading_all", {
+        done: ev.payload.done,
+        total: ev.payload.total,
+      });
+    }
+    if (fill && ev.payload.total > 0) {
+      fill.style.width = `${((ev.payload.done / ev.payload.total) * 100).toFixed(1)}%`;
+    }
+  });
+
   await listen<DownloadProgressEvent>("tagger-download-progress", (ev) => {
     state.downloadProgress = ev.payload;
     const bar = document.getElementById("wd14-progress-fill");
@@ -1448,7 +1552,29 @@ async function init() {
   });
 
   window.addEventListener("keydown", (e) => {
+    if (isTypingTarget(e.target)) return;
+    if (e.key === "b" || e.key === "B") {
+      toggleSfwBlur();
+      return;
+    }
     if (state.previewIndex < 0) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (state.previewAutoPlay) {
+        state.previewAutoPlay = false;
+        render();
+      } else {
+        const vid = document.getElementById("modal-video") as HTMLVideoElement | null;
+        if (vid) {
+          if (vid.paused) void vid.play().catch(() => {});
+          else vid.pause();
+        } else if (state.previewList.length > 1) {
+          state.previewAutoPlay = true;
+          render();
+        }
+      }
+      return;
+    }
     if (e.key === "Escape") {
       closePreview();
     } else if (e.key === "ArrowRight") {
@@ -1589,6 +1715,7 @@ async function refreshAccountData() {
 }
 
 async function loadPosts(resetPage = false) {
+  const reqId = ++postsRequestSeq;
   if (resetPage) {
     state.postsPage = 0;
     state.postsTotalCount = null;
@@ -1608,14 +1735,17 @@ async function loadPosts(resetPage = false) {
         ? invoke<number>("count_posts", { tags: query }).catch(() => null)
         : Promise.resolve(state.postsTotalCount);
     const [posts, totalCount] = await Promise.all([postsPromise, countPromise]);
+    if (reqId !== postsRequestSeq) return;
     state.posts = posts;
     if (totalCount !== null) {
       state.postsTotalCount = totalCount;
     }
     state.postsLoadedOnce = true;
   } catch (err) {
+    if (reqId !== postsRequestSeq) return;
     state.postsError = String(err);
   } finally {
+    if (reqId !== postsRequestSeq) return;
     state.loadingPosts = false;
     render();
     document.getElementById("main-content")?.scrollTo({ top: 0, behavior: "smooth" });
@@ -2243,6 +2373,7 @@ function renderHomeSection(container: HTMLElement) {
     state.homeSearchQuery = q;
     state.homeAutocomplete = [];
     state.postsQuery = q;
+    recordRecentSearch(q);
     state.section = "posts";
     await loadPosts(true);
   });
@@ -2444,6 +2575,17 @@ function renderPostsSection(container: HTMLElement) {
         <div class="muted">${esc(tr("posts_subtitle", { page: state.postsPage + 1, count: visiblePosts.length }))}</div>
       </div>
       <div style="display:flex; gap:8px; align-items:center;">
+        <button
+          id="btn-sfw-blur"
+          type="button"
+          data-sfw-blur-btn
+          class="${sfwBlurEnabled ? "primary" : ""}"
+          title="${esc(tr("sfw_blur_tooltip"))}"
+          aria-label="${esc(tr("sfw_blur_tooltip"))}"
+          style="padding:7px 10px; display:inline-flex; align-items:center;"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+        </button>
         <button id="btn-random-post" type="button">${esc(tr("auto_rand"))}</button>
         <button id="btn-refresh-posts">${esc(tr("refresh"))}</button>
       </div>
@@ -2469,8 +2611,40 @@ function renderPostsSection(container: HTMLElement) {
         <div id="posts-ac-list" class="autocomplete-list" style="display:none;"></div>
       </div>
       <button id="btn-posts-search" class="primary">${esc(tr("search"))}</button>
+      ${
+        state.postsQuery.trim()
+          ? `<button id="btn-pin-current-search" type="button" class="${(state.settings.pinned_tags || []).includes(state.postsQuery.trim()) ? "primary" : ""}" title="${esc(tr("pin_search"))}">★</button>`
+          : ""
+      }
       ${state.postsQuery ? `<button id="btn-posts-clear">${esc(tr("clear"))}</button>` : ""}
     </div>
+
+    ${(() => {
+      const pinned = state.settings.pinned_tags || [];
+      const recent = (state.settings.recent_searches || []).filter((r) => !pinned.includes(r)).slice(0, 6);
+      if (!pinned.length && !recent.length) return "";
+      return `
+        <div class="quick-tags-bar">
+          ${pinned
+            .map(
+              (tag) => `
+            <span class="quick-tag-pill pinned">
+              <button type="button" class="quick-tag-go" data-quick-search="${esc(tag)}">★ ${esc(tag)}</button>
+              <button type="button" class="quick-tag-unpin" data-unpin-tag="${esc(tag)}" title="Remove">×</button>
+            </span>
+          `
+            )
+            .join("")}
+          ${recent
+            .map(
+              (tag) => `
+            <button type="button" class="quick-tag-pill recent" data-quick-search="${esc(tag)}">${esc(tag)}</button>
+          `
+            )
+            .join("")}
+        </div>
+      `;
+    })()}
 
     <div class="filters-bar">
       <div class="filter-group">
@@ -2589,9 +2763,33 @@ function renderPostsSection(container: HTMLElement) {
 
   const triggerSearch = () => {
     state.postsQuery = searchInput.value.trim();
+    recordRecentSearch(state.postsQuery);
     acList.style.display = "none";
     loadPosts(true);
   };
+
+  document.getElementById("btn-sfw-blur")?.addEventListener("click", toggleSfwBlur);
+
+  document.getElementById("btn-pin-current-search")?.addEventListener("click", () => {
+    togglePinTag(state.postsQuery);
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-quick-search]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const q = btn.dataset.quickSearch || "";
+      state.postsQuery = q;
+      recordRecentSearch(q);
+      loadPosts(true);
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-unpin-tag]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const q = btn.dataset.unpinTag || "";
+      togglePinTag(q);
+    });
+  });
 
   clearXBtn?.addEventListener("click", () => {
     state.postsQuery = "";
@@ -3635,11 +3833,36 @@ function renderCollectionsSection(container: HTMLElement) {
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" id="btn-col-autoscroll" class="primary" ${activeCol.posts.length === 0 ? "disabled" : ""}>${esc(tr("collection_autoscroll"))}</button>
+          <button type="button" id="btn-col-download-all" ${activeCol.posts.length === 0 || state.downloadingCollection ? "disabled" : ""}>${
+            state.downloadingCollection && state.colDownloadProgress
+              ? esc(tr("collection_downloading_all", { done: state.colDownloadProgress.done, total: state.colDownloadProgress.total }))
+              : esc(tr("collection_download_all"))
+          }</button>
           <button type="button" id="btn-col-share-active" ${activeCol.posts.length === 0 ? "disabled" : ""}>${esc(tr("collection_share"))}</button>
           <button type="button" id="btn-col-start-rename">${esc(tr("collection_rename"))}</button>
           <button type="button" id="btn-col-delete-active" class="danger">${esc(tr("collection_delete"))}</button>
         </div>
       </div>
+
+      ${
+        state.downloadingCollection && state.colDownloadProgress
+          ? `
+        <div class="card" style="margin-bottom:14px; padding:12px;">
+          <div id="col-dl-progress-label" style="font-size:12px; margin-bottom:6px;">${esc(
+            tr("collection_downloading_all", {
+              done: state.colDownloadProgress.done,
+              total: state.colDownloadProgress.total,
+            })
+          )}</div>
+          <div class="progress-bar"><div class="progress-fill" id="col-dl-progress-fill" style="width:${
+            state.colDownloadProgress.total > 0
+              ? ((state.colDownloadProgress.done / state.colDownloadProgress.total) * 100).toFixed(1)
+              : 0
+          }%;"></div></div>
+        </div>
+      `
+          : ""
+      }
 
       ${state.collectionNotice ? `<div class="alert success">${esc(state.collectionNotice)}</div>` : ""}
       ${state.collectionError ? `<div class="alert error">${esc(state.collectionError)}</div>` : ""}
@@ -3682,6 +3905,38 @@ function renderCollectionsSection(container: HTMLElement) {
     document.getElementById("btn-col-autoscroll")?.addEventListener("click", () => {
       if (activeCol.posts.length > 0) {
         openPreview(activeCol.posts, 0, "", "all", 0, activeCol.posts.length, true, true);
+      }
+    });
+
+    document.getElementById("btn-col-download-all")?.addEventListener("click", async () => {
+      if (state.downloadingCollection || activeCol.posts.length === 0) return;
+      state.downloadingCollection = true;
+      state.collectionNotice = "";
+      state.collectionError = "";
+      state.colDownloadProgress = {
+        done: 0,
+        total: activeCol.posts.length,
+        skipped: 0,
+        failed: 0,
+        folder: "",
+      };
+      render();
+      try {
+        const res = await invoke<CollectionDownloadProgress>("download_collection_media", {
+          collectionName: activeCol.name,
+          posts: activeCol.posts,
+        });
+        state.collectionNotice = tr("collection_download_done", {
+          done: res.done - res.failed,
+          total: res.total,
+          folder: res.folder,
+        });
+      } catch (err) {
+        state.collectionError = String(err);
+      } finally {
+        state.downloadingCollection = false;
+        state.colDownloadProgress = null;
+        render();
       }
     });
 
@@ -4049,6 +4304,7 @@ function renderPreviewModal(post: R34Post): string {
 
 function wirePreviewModal(post: R34Post) {
   clearModalAutoTimer();
+  preloadNextPostImage(state.previewList, state.previewIndex);
 
   const advanceModalAuto = () => {
     if (!state.previewAutoPlay || state.previewList.length <= 1) return;
