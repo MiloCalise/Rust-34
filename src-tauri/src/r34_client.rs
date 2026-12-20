@@ -307,7 +307,7 @@ impl R34Client {
         // entire ~17M catalog instead of slow deep-OFFSET 100-post page queries!
         if tags.trim().is_empty() && media_filter == "all" {
             let max_id = (total as u64).max(16_000_000);
-            let probe_ids: Vec<u64> = (0..4)
+            let probe_ids: Vec<u64> = (0..2)
                 .map(|_| (next_rand(&mut seed) % max_id) + 1)
                 .collect();
             if let Ok(posts) = self.fetch_posts_by_ids(creds, &probe_ids).await {

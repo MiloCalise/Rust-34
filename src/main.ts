@@ -1619,6 +1619,11 @@ async function loadPosts(resetPage = false) {
     state.loadingPosts = false;
     render();
     document.getElementById("main-content")?.scrollTo({ top: 0, behavior: "smooth" });
+    if (!prefetchedGlobalRandom && !globalRandomPrefetchInFlight) {
+      window.setTimeout(() => {
+        if (!state.loadingPosts) void prefetchGlobalRandom();
+      }, 600);
+    }
   }
 }
 
@@ -2430,7 +2435,6 @@ function prefetchGlobalRandom(): Promise<R34Post | null> {
 }
 
 function renderPostsSection(container: HTMLElement) {
-  void prefetchGlobalRandom();
   const visiblePosts = applyClientMediaFilter(state.posts);
 
   container.innerHTML = `
