@@ -2016,3 +2016,42 @@ label {
   font-weight: 700;
 }
 
+.post-col-btn {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(13, 15, 20, 0.72);
+  color: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  transition: transform 0.12s, background 0.15s, border-color 0.15s;
+}
+
+.post-col-btn:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  transform: scale(1.08);
+}
+
+.post-col-btn.saved {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.grid-col-popover {
+  position: fixed;
+  right: auto;
+  z-index: 200;
+}
+

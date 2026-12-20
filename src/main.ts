@@ -1411,6 +1411,7 @@ async function init() {
     } else {
       const badge = document.querySelector<HTMLElement>('.nav-btn[data-nav="collections"] .badge');
       if (badge) badge.textContent = String(state.collections.length);
+      refreshGridStarBadges();
     }
   });
 
@@ -1427,6 +1428,7 @@ async function init() {
   });
 
   window.addEventListener("click", () => {
+    closeGridCollectionPopover();
     if (langMenuOpen || state.previewColMenuOpen || state.previewAutoMenuOpen) {
       langMenuOpen = false;
       state.previewColMenuOpen = false;
@@ -2760,10 +2762,18 @@ function renderPostsGrid(
             : isGifUrl(post.file_url)
               ? "GIF"
               : "";
+          const isSaved = state.collections.some((c) => c.posts.some((p) => p.id === post.id));
           return `
             <div class="post-card" data-post-idx="${idx}">
               <div class="post-thumb-wrap">
                 <img src="${esc(post.preview_url || post.sample_url)}" loading="lazy" alt="Post #${post.id}" />
+                <button
+                  type="button"
+                  class="post-col-btn ${isSaved ? "saved" : ""}"
+                  data-grid-col-idx="${idx}"
+                  data-grid-col-pid="${post.id}"
+                  title="${esc(tr("save_to_collection"))}"
+                >${isSaved ? "★" : "☆"}</button>
                 ${mediaType ? `<span class="media-badge">${mediaType}</span>` : ""}
               </div>
               <div class="post-meta">
@@ -2777,14 +2787,145 @@ function renderPostsGrid(
     </div>
   `;
 
+  container.querySelectorAll<HTMLButtonElement>("[data-grid-col-idx]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const idx = Number(btn.dataset.gridColIdx);
+      if (!Number.isNaN(idx) && posts[idx]) {
+        openGridCollectionPopover(posts[idx], btn);
+      }
+    });
+  });
+
   container.querySelectorAll<HTMLElement>("[data-post-idx]").forEach((card) => {
-    card.addEventListener("click", () => {
+    card.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest("[data-grid-col-idx]")) return;
       const idx = Number(card.dataset.postIdx);
       if (!Number.isNaN(idx) && posts[idx]) {
+        closeGridCollectionPopover();
         openPreview(posts, idx, sourceQuery, sourceMediaFilter, sourcePage, sourceLimit);
       }
     });
   });
+}
+
+let activeGridPopoverPostId: number | null = null;
+
+function closeGridCollectionPopover() {
+  activeGridPopoverPostId = null;
+  document.getElementById("grid-col-popover")?.remove();
+}
+
+function refreshGridStarBadges() {
+  document.querySelectorAll<HTMLButtonElement>("[data-grid-col-pid]").forEach((btn) => {
+    const pid = Number(btn.dataset.gridColPid);
+    const saved = state.collections.some((c) => c.posts.some((p) => p.id === pid));
+    btn.classList.toggle("saved", saved);
+    btn.textContent = saved ? "★" : "☆";
+  });
+}
+
+function openGridCollectionPopover(post: R34Post, anchor: HTMLElement) {
+  if (activeGridPopoverPostId === post.id && document.getElementById("grid-col-popover")) {
+    closeGridCollectionPopover();
+    return;
+  }
+  closeGridCollectionPopover();
+  activeGridPopoverPostId = post.id;
+
+  const pop = document.createElement("div");
+  pop.id = "grid-col-popover";
+  pop.className = "col-popover grid-col-popover";
+
+  const renderPop = () => {
+    pop.innerHTML = `
+      <div class="auto-popover-title">${esc(tr("save_to_collection"))}</div>
+      <div class="col-popover-list">
+        ${
+          state.collections.length
+            ? state.collections
+                .map((col) => {
+                  const has = col.posts.some((p) => p.id === post.id);
+                  return `
+                    <button type="button" class="col-popover-item ${has ? "active" : ""}" data-gcol-id="${esc(col.id)}">
+                      <span class="col-check">${has ? "✓" : ""}</span>
+                      <span class="col-item-name">${esc(col.name)}</span>
+                      <span class="muted">${col.posts.length}</span>
+                    </button>
+                  `;
+                })
+                .join("")
+            : `<div class="muted" style="font-size:11px; padding:4px 2px;">${esc(tr("collections_empty"))}</div>`
+        }
+      </div>
+      <form class="col-quick-create" id="grid-col-create-form">
+        <input id="grid-col-new-input" type="text" placeholder="${esc(tr("new_collection_placeholder"))}" autocomplete="off" />
+        <button type="submit" class="primary">+</button>
+      </form>
+    `;
+
+    pop.querySelectorAll<HTMLButtonElement>("[data-gcol-id]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const colId = b.dataset.gcolId;
+        if (!colId) return;
+        try {
+          state.collections = await invoke<PostCollection[]>("toggle_post_in_collection", {
+            collectionId: colId,
+            post,
+          });
+          refreshGridStarBadges();
+          const badge = document.querySelector<HTMLElement>('.nav-btn[data-nav="collections"] .badge');
+          if (badge) badge.textContent = String(state.collections.length);
+          renderPop();
+        } catch {
+          // ignore
+        }
+      });
+    });
+
+    pop.querySelector("#grid-col-create-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = pop.querySelector<HTMLInputElement>("#grid-col-new-input");
+      const name = (input?.value || "").trim();
+      if (!name) return;
+      try {
+        const cols = await invoke<PostCollection[]>("create_collection", { name });
+        const created = cols[0];
+        if (created) {
+          state.collections = await invoke<PostCollection[]>("toggle_post_in_collection", {
+            collectionId: created.id,
+            post,
+          });
+        } else {
+          state.collections = cols;
+        }
+        refreshGridStarBadges();
+        const badge = document.querySelector<HTMLElement>('.nav-btn[data-nav="collections"] .badge');
+        if (badge) badge.textContent = String(state.collections.length);
+        renderPop();
+      } catch {
+        // ignore
+      }
+    });
+  };
+
+  pop.addEventListener("click", (e) => e.stopPropagation());
+  renderPop();
+  document.body.appendChild(pop);
+
+  const rect = anchor.getBoundingClientRect();
+  const popW = 240;
+  const popH = Math.min(300, pop.offsetHeight || 220);
+  let left = rect.left;
+  if (left + popW > window.innerWidth - 10) {
+    left = Math.max(10, window.innerWidth - popW - 10);
+  }
+  let top = rect.bottom + 6;
+  if (top + popH > window.innerHeight - 10) {
+    top = Math.max(10, rect.top - popH - 6);
+  }
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
 }
 
 function renderSettingsTab(container: HTMLElement) {
