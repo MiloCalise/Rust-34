@@ -45,11 +45,36 @@ jobs:
               /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$PLIST"
           fi
 
+      - name: Compile Rust iOS static library (aarch64-apple-ios)
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios --release --lib
+          mkdir -p src-tauri/gen/apple/Externals/arm64/release
+          LIB_PATH=$(find src-tauri/target/aarch64-apple-ios/release -maxdepth 1 -name "lib*.a" | head -n 1)
+          echo "Built Rust staticlib: $LIB_PATH"
+          cp "$LIB_PATH" src-tauri/gen/apple/Externals/arm64/release/libapp.a
+          cp "$LIB_PATH" "src-tauri/gen/apple/Externals/arm64/release/$(basename "$LIB_PATH")"
+
       - name: Build unsigned iOS .app via xcodebuild
         run: |
           set -euo pipefail
           PROJ=$(find src-tauri/gen/apple -maxdepth 2 -name "*.xcodeproj" | head -n 1)
           echo "Found Xcode project: $PROJ"
+
+          # Bypass the "Build Rust Code" xcode-script phase (which requires an active tauri CLI server)
+          # since we already compiled the Rust static library above.
+          python3 - "$PROJ/project.pbxproj" <<'PY'
+          import re, sys
+          p = sys.argv[1]
+          txt = open(p, "r", encoding="utf-8").read()
+          new_txt = re.sub(r'shellScript = "[^"]*xcode-script[^"]*";', 'shellScript = "echo Rust lib prebuilt;";', txt)
+          assert new_txt != txt, "Could not find xcode-script phase in project.pbxproj"
+          open(p, "w", encoding="utf-8").write(new_txt)
+          print("Patched project.pbxproj successfully")
+          PY
+
           SCHEME=$(xcodebuild -list -project "$PROJ" | awk '/Schemes:/{flag=1;next} flag && /_iOS/{gsub(/^[ \t]+|[ \t]+$/, ""); print; exit}')
           echo "Using scheme: $SCHEME"
 
