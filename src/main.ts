@@ -1406,7 +1406,12 @@ async function init() {
 
   await listen<PostCollection[]>("collections-updated", (ev) => {
     state.collections = ev.payload;
-    render();
+    if (state.section === "collections" || state.previewIndex >= 0) {
+      render();
+    } else {
+      const badge = document.querySelector<HTMLElement>('.nav-btn[data-nav="collections"] .badge');
+      if (badge) badge.textContent = String(state.collections.length);
+    }
   });
 
   await listen<DownloadProgressEvent>("tagger-download-progress", (ev) => {
@@ -1706,7 +1711,12 @@ function render() {
     return;
   }
 
+  const prevScroll = document.getElementById("main-content")?.scrollTop ?? 0;
   renderMainShell();
+  if (prevScroll > 0) {
+    const mc = document.getElementById("main-content");
+    if (mc) mc.scrollTop = prevScroll;
+  }
 }
 
 function renderLoginScreen() {
