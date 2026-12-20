@@ -861,12 +861,21 @@ async function initViewerWindow() {
                   <div class="auto-popover-section">
                     <div class="auto-popover-title">${esc(tr("auto_duration_title"))}</div>
                     <div class="auto-delay-grid">
-                      ${[3, 5, 8, 10, 15, 30]
+                      ${[3, 5, 10]
                         .map(
                           (s) =>
                             `<button type="button" class="${autoDelaySec === s ? "primary" : ""}" data-auto-delay="${s}">${s}s</button>`
                         )
                         .join("")}
+                      <input
+                        id="viewer-auto-custom-sec"
+                        type="number"
+                        min="1"
+                        max="99"
+                        placeholder="1-99s"
+                        class="auto-delay-custom ${![3, 5, 10].includes(autoDelaySec) ? "active" : ""}"
+                        value="${![3, 5, 10].includes(autoDelaySec) ? autoDelaySec : ""}"
+                      />
                     </div>
                   </div>
                   <div class="auto-popover-section">
@@ -1078,6 +1087,23 @@ async function initViewerWindow() {
         autoDelaySec = Number(btn.dataset.autoDelay) || 5;
         renderViewer();
       });
+    });
+
+    const viewerCustomInput = document.getElementById("viewer-auto-custom-sec") as HTMLInputElement | null;
+    const applyViewerCustomSec = () => {
+      if (!viewerCustomInput) return;
+      const raw = parseInt(viewerCustomInput.value, 10);
+      if (!Number.isNaN(raw)) {
+        autoDelaySec = Math.min(99, Math.max(1, raw));
+        renderViewer();
+      }
+    };
+    viewerCustomInput?.addEventListener("change", applyViewerCustomSec);
+    viewerCustomInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyViewerCustomSec();
+      }
     });
 
     document.querySelectorAll<HTMLButtonElement>("[data-auto-mode]").forEach((btn) => {
@@ -3498,12 +3524,21 @@ function renderPreviewModal(post: R34Post): string {
                   <div class="auto-popover-section">
                     <div class="auto-popover-title">${esc(tr("auto_duration_title"))}</div>
                     <div class="auto-delay-grid">
-                      ${[3, 5, 8, 10, 15, 30]
+                      ${[3, 5, 10]
                         .map(
                           (s) =>
                             `<button type="button" class="${state.previewAutoDelaySec === s ? "primary" : ""}" data-modal-delay="${s}">${s}s</button>`
                         )
                         .join("")}
+                      <input
+                        id="modal-auto-custom-sec"
+                        type="number"
+                        min="1"
+                        max="99"
+                        placeholder="1-99s"
+                        class="auto-delay-custom ${![3, 5, 10].includes(state.previewAutoDelaySec) ? "active" : ""}"
+                        value="${![3, 5, 10].includes(state.previewAutoDelaySec) ? state.previewAutoDelaySec : ""}"
+                      />
                     </div>
                   </div>
                   <div class="auto-popover-section">
@@ -3642,6 +3677,23 @@ function wirePreviewModal(post: R34Post) {
       state.previewAutoDelaySec = Number(btn.dataset.modalDelay) || 5;
       render();
     });
+  });
+
+  const modalCustomInput = document.getElementById("modal-auto-custom-sec") as HTMLInputElement | null;
+  const applyModalCustomSec = () => {
+    if (!modalCustomInput) return;
+    const raw = parseInt(modalCustomInput.value, 10);
+    if (!Number.isNaN(raw)) {
+      state.previewAutoDelaySec = Math.min(99, Math.max(1, raw));
+      render();
+    }
+  };
+  modalCustomInput?.addEventListener("change", applyModalCustomSec);
+  modalCustomInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      applyModalCustomSec();
+    }
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-modal-mode]").forEach((btn) => {
