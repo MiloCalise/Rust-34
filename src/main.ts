@@ -49,6 +49,7 @@ interface AppState {
   postsAiFilter: AiFilter;
   postsLimit: number;
   postsPage: number;
+  postsTotalCount: number | null;
   posts: R34Post[];
   postsLoadedOnce: boolean;
   loadingPosts: boolean;
@@ -116,6 +117,7 @@ const state: AppState = {
   postsAiFilter: "on",
   postsLimit: 60,
   postsPage: 0,
+  postsTotalCount: null,
   posts: [],
   postsLoadedOnce: false,
   loadingPosts: false,
@@ -1579,17 +1581,29 @@ async function refreshAccountData() {
 }
 
 async function loadPosts(resetPage = false) {
-  if (resetPage) state.postsPage = 0;
+  if (resetPage) {
+    state.postsPage = 0;
+    state.postsTotalCount = null;
+  }
   state.loadingPosts = true;
   state.postsError = "";
   render();
   try {
     const query = buildEffectivePostsQuery();
-    state.posts = await invoke<R34Post[]>("search_posts", {
+    const postsPromise = invoke<R34Post[]>("search_posts", {
       tags: query,
       page: state.postsPage,
       limit: state.postsLimit,
     });
+    const countPromise =
+      resetPage || state.postsTotalCount === null
+        ? invoke<number>("count_posts", { tags: query }).catch(() => null)
+        : Promise.resolve(state.postsTotalCount);
+    const [posts, totalCount] = await Promise.all([postsPromise, countPromise]);
+    state.posts = posts;
+    if (totalCount !== null) {
+      state.postsTotalCount = totalCount;
+    }
     state.postsLoadedOnce = true;
   } catch (err) {
     state.postsError = String(err);
@@ -2463,9 +2477,44 @@ function renderPostsSection(container: HTMLElement) {
     <div id="posts-results"></div>
 
     <div class="pagination">
-      <button id="btn-prev-page" ${state.postsPage === 0 || state.loadingPosts ? "disabled" : ""}>${esc(tr("prev_page"))}</button>
-      <span class="muted">${esc(tr("page_num", { page: state.postsPage + 1 }))}</span>
-      <button id="btn-next-page" ${state.posts.length < state.postsLimit || state.loadingPosts ? "disabled" : ""}>${esc(tr("next_page"))}</button>
+      ${(() => {
+        const cur = state.postsPage; // 0-indexed
+        const maxApiPages = state.postsLimit > 100 ? 1000 : 2001;
+        const totalPages =
+          state.postsTotalCount !== null
+            ? Math.max(1, Math.min(Math.ceil(state.postsTotalCount / state.postsLimit), maxApiPages))
+            : null;
+        const lastIdx = totalPages !== null ? totalPages - 1 : null;
+        const canNext =
+          !state.loadingPosts &&
+          (lastIdx !== null ? cur < lastIdx : state.posts.length >= state.postsLimit);
+
+        // Build page buttons: always include 0 (Page 1), neighbors around cur, and lastIdx (Last page)
+        const pages = new Set<number>([0, cur]);
+        if (cur - 1 >= 0) pages.add(cur - 1);
+        if (lastIdx !== null) {
+          if (cur + 1 <= lastIdx) pages.add(cur + 1);
+          pages.add(lastIdx);
+        } else if (state.posts.length >= state.postsLimit) {
+          pages.add(cur + 1);
+        }
+        const sorted = Array.from(pages).sort((a, b) => a - b);
+
+        let pageBtns = "";
+        for (let i = 0; i < sorted.length; i++) {
+          const p = sorted[i];
+          if (i > 0 && p - sorted[i - 1] > 1) {
+            pageBtns += `<span class="pagination-ellipsis muted">…</span>`;
+          }
+          pageBtns += `<button type="button" class="page-num-btn ${p === cur ? "primary" : ""}" data-goto-page="${p}" ${state.loadingPosts ? "disabled" : ""}>${p + 1}</button>`;
+        }
+
+        return `
+          <button id="btn-prev-page" ${cur === 0 || state.loadingPosts ? "disabled" : ""}>${esc(tr("prev_page"))}</button>
+          <div class="pagination-numbers">${pageBtns}</div>
+          <button id="btn-next-page" ${!canNext ? "disabled" : ""}>${esc(tr("next_page"))}</button>
+        `;
+      })()}
     </div>
   `;
 
@@ -2599,6 +2648,15 @@ function renderPostsSection(container: HTMLElement) {
   document.getElementById("btn-next-page")?.addEventListener("click", () => {
     state.postsPage += 1;
     loadPosts(false);
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-goto-page]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = Number(btn.dataset.gotoPage);
+      if (!Number.isNaN(target) && target !== state.postsPage) {
+        state.postsPage = target;
+        loadPosts(false);
+      }
+    });
   });
 }
 

@@ -2055,3 +2055,26 @@ label {
   z-index: 200;
 }
 
+.pagination {
+  flex-wrap: wrap;
+}
+
+.pagination-numbers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.page-num-btn {
+  min-width: 36px;
+  padding: 7px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pagination-ellipsis {
+  padding: 0 4px;
+  user-select: none;
+}
+
