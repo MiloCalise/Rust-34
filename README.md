@@ -1,21 +1,35 @@
 <div align="center">
   <img src="docs/screenshots/logo.png" alt="Rust 34 Logo" width="110" />
   <h1>Rust 34</h1>
-  <p><strong>A fast, local-first Rust &amp; Tauri v2 desktop client for rule34.xxx with integrated ONNX WD14 AI auto-tagging.</strong></p>
+  <p><strong>A fast, local-first Rule34 client built with Rust &amp; Tauri v2 — for Desktop (with local ONNX WD14 AI auto-tagging) and Mobile (iOS &amp; Android).</strong></p>
 
   <p>
     <img src="https://img.shields.io/badge/Rust-Backend-orange?logo=rust" alt="Rust" />
     <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri" alt="Tauri v2" />
     <img src="https://img.shields.io/badge/ONNX-WD14%20Local%20AI-926dff" alt="WD14 ONNX" />
-    <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-blueviolet" alt="Cross-platform" />
+    <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-blueviolet" alt="Cross-platform" />
   </p>
 </div>
 
 ---
 
-## Download
+## Download & Installation
 
-Pre-built installers and executables are available on the [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) page.
+All pre-built installers, executables, and mobile packages are published on the [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) page.
+
+### Desktop (Windows, Linux, macOS)
+- Download the installer or binary for your OS from [**GitHub Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) (`.exe` / `.msi`, `.AppImage` / `.deb`, `.dmg`).
+
+### iOS (iPhone / iPad — iOS 15+)
+- Recommended setup: use [**iLoader**](https://iloader.app) ([GitHub](https://github.com/nab138/iloader)) to set up **SideStore** / **LiveContainer** on your iPhone, then add the official Rust 34 source for 1-click installs & automatic updates:
+  ```text
+  https://raw.githubusercontent.com/MiloCalise/Rust-34/main/altstore-source.json
+  ```
+- Or download the unsigned `Rust-34_vX.Y.Z_ios_unsigned.ipa` directly from [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) and sideload it with **iLoader**, **SideStore**, **AltStore**, **Feather**, or **Sideloadly**.
+- Downloaded media on iOS is saved directly in the **Files** app under **On My iPhone → Rust 34**.
+
+### Android (arm64)
+- Download `Rust-34_vX.Y.Z_android_arm64.apk` from [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) and install it directly in 1 tap (or track updates automatically with **Obtainium**).
 
 ---
 
@@ -24,42 +38,53 @@ Pre-built installers and executables are available on the [**Releases**](https:/
 ### Home Landing Page (SFW on Launch)
 - Opens on a clean, **SFW Home hub** instead of immediately loading NSFW thumbnails.
 - Centered tag search bar with live `rule34.xxx` autocomplete + quick links.
-- Real-time total post counter with **10 custom animated chibi waifu sprites** (varied poses, zero duplicates, click to rotate roster).
+- Real-time total post counter with **10 custom animated chibi waifu sprites** (varied poses, zero duplicates, click to rotate roster, responsive scaling on mobile).
 
 ### Posts Explorer
 - **Multi-tag search with live autocomplete** from `api.rule34.xxx` (including `-tag` exclusions).
+- **Recent Searches & Pinned Tags**: pin your favorite tags (`★`) for 1-click access right below the search bar.
+- **Instant Global Random**: 1-click `Random` button using fast `O(1)` ID sampling across the entire ~17M post catalog with background prefetching & image preloading.
+- **Quick SFW Blur Mode (Boss Key)**: eye icon in Posts, Collections & Viewer — or press **`B`** — to instantly blur all thumbnails and media across windows.
+- **Quick Save-to-Collection (`☆` / `★`)**: add or remove any post directly from the search grid without opening it or losing your scroll position.
 - **Fast filters**:
   - **Media**: `All`, `Images`, `GIF`, `Videos` (native hardware-accelerated MP4/WebM playback)
   - **Rating**: `All`, `Questionable (q)`, `Explicit (e)`
   - **Sort**: `Newest`, `Highest Score`, `Lowest Score`
   - **Per page**: `60`, `120`, or `200` posts (automatic concurrent paging in Rust)
   - **AI filter**: `All`, `Off` (`-ai_generated`), or `AI Only` (`ai_generated`)
-- **Local Blacklist** automatically applied across all grids and auto-scroll modes.
+- **Numbered Pagination**: jump directly to **Page 1**, neighboring pages, or the **Last page**.
+- **Local Blacklist** automatically applied across all grids, random picks, and auto-scroll modes.
 
-### Detached Native Media Viewer
-- Opens posts in an **independent movable, resizable, minimizable native window** (multi-monitor friendly).
-- Full HD image, GIF, and **MP4/WebM video player** with audio and playback controls.
-- **Image Zoom & Manga Mode**: zoom (`50%`–`400%`), **Fit Width** mode (`W` or 1-click on tall strips) for smooth vertical manga/comic reading, `Ctrl + Wheel` zoom, and click-and-drag panning.
+### Collections & Serverless Sharing
+- **Per-account local collections** (`collections_<user_id>.json`) — create, rename, and delete custom collections with cover thumbnails and post counters.
+- **Collection Auto-Scroll**: launch sequential looping or random slideshow strictly inside any collection.
+- **Batch Download All**: download every post in a collection concurrently into `Downloads/Rust-34/<Collection>/` with a live progress bar (automatically skips already-downloaded files).
+- **Offline Share & Import (`R34C2-...`)**: share any collection as a compact `deflate-raw` compressed code with **zero server** and **zero personal account data** — paste it in **Import** on another PC, iPhone, or Android device to recreate the collection automatically.
+
+### Native Media Viewer (Desktop & Mobile)
+- **Desktop**: independent movable, resizable, minimizable native window (multi-monitor friendly).
+- **iOS & Android**: full-screen touch viewer with left/right **swipe navigation**, `playsinline` video, and always-accessible top-right close button.
+- **Next-image preloading** for instant transitions when stepping or auto-scrolling.
+- **Image Zoom & Manga Mode** *(Desktop)*: zoom (`50%`–`400%`), **Fit Width** mode (`W` or 1-click on tall strips) for vertical manga/comic reading, `Ctrl + Wheel` zoom, and click-and-drag panning.
 - **Auto-Scroll (Slideshow)** split-control menu:
-  - Configurable duration (`3s`, `5s`, `8s`, `10s`, `15s`, `30s`) for images & GIFs.
+  - Presets **`3s`**, **`5s`**, **`10s`** + custom **`1–99s`** input.
+  - **`Spacebar`** to pause/resume Auto-Scroll or video playback.
   - **Smart video handling**: waits for videos to finish playing before advancing.
-  - **Sequential mode**: automatically pre-loads the next pages seamlessly without disturbing the main window.
-  - **Global Random mode**: samples randomly across the **entire search catalog** (up to 200,000 results) with background prefetching.
-- **Clickable artist name & tags** to jump straight into a search in the main window.
-- **One-click HD download** directly to `Downloads/Rust-34/`.
+  - **Sequential & Global Random modes** with background prefetching.
+- **Clickable artist name & tags** + **1-click HD download**.
 
 ### My Account
-- Mandatory API login (`user_id` + `api_key`) stored securely in your OS credential manager (**Windows Credential Manager**, **Linux Secret Service**, **macOS Keychain**).
-- View your recent **My Posts**, **My Favorites**, local **Blacklist**, and default **WD14** confidence thresholds.
+- Mandatory API login (`user_id` + `api_key`) stored securely in your OS credential manager (**Windows Credential Manager**, **Linux Secret Service**, **macOS Keychain**, or encrypted app sandbox on iOS/Android).
+- Exact post & favorite counts (`count_posts`), **My Posts**, **My Favorites**, local **Blacklist**, and default **WD14** confidence thresholds.
 
-### Upload & Local AI Auto-Tagger (WD14 ONNX)
+### Upload & Local AI Auto-Tagger (WD14 ONNX — Desktop only)
 - Drag & drop any image, GIF, or video (`MP4/WebM` — a frame is automatically extracted for AI tagging).
 - Runs **SmilingWolf WD14 v3** models **100% locally in Rust** via ONNX Runtime (`ort`):
   - `WD SwinV2 Tagger v3` *(recommended)*
   - `WD ConvNeXt Tagger v3` *(fastest on CPU)*
   - `WD EVA02 Large Tagger v3` *(highest accuracy)*
 - In-app model downloader from HuggingFace with live progress bar.
-- **Automatic title generation** from detected characters & descriptive tags + live rule34.xxx tag autocomplete + 1-click **Copy tags & open Upload**.
+- **Automatic title generation** from detected characters & descriptive tags + live `rule34.xxx` tag autocomplete + 1-click **Copy tags & open Upload**.
 
 ### Settings, Themes & 9 Languages
 - **Themes**: `System` (follows OS Dark/Light mode in real time), `Dark`, and `Light`.
@@ -101,9 +126,10 @@ Pre-built installers and executables are available on the [**Releases**](https:/
 
 ### Prerequisites
 - **Rust** (`rustup` / `cargo`)
-- **Node.js** (18+)
+- **Node.js** (20+)
 - **Windows**: Visual Studio 2022 C++ Build Tools (MSVC)
-- **Linux**: `libwebkit2gtk-4.1-dev`, `build-essential`, `libssl-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`
+- **Linux**: `libwebkit2gtk-4.1-dev`, `build-essential`, `libssl-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libsecret-1-dev`, `libdbus-1-dev`, `libfuse2`
+- **iOS / Android**: see [`.github/workflows/build-ios.yml`](.github/workflows/build-ios.yml) and [`.github/workflows/build-android.yml`](.github/workflows/build-android.yml)
 
 ### Run in Development
 ```bash
