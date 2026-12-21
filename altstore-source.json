@@ -17,10 +17,10 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.1.5",
-          "date": "2026-12-20",
-          "localizedDescription": "Instant global Random button, batch Collection Download All, SFW Quick Blur (Boss Key), recent & pinned search tags, next-image preloading, Spacebar pause/play, and Android APK builds.",
-          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.5/Rust-34_v0.1.5_ios_unsigned.ipa",
+          "version": "0.1.6",
+          "date": "2026-12-21",
+          "localizedDescription": "Mobile UI polish (zero overflow on Home/Settings/Posts/Collections, fitted waifu counter, 2-col filters, always-visible modal close button, desktop-only WD14 hidden on mobile) and compressed R34C2 share codes.",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.6/Rust-34_v0.1.6_ios_unsigned.ipa",
           "size": 12000000,
           "minOSVersion": "15.0"
         }

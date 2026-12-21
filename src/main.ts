@@ -2380,7 +2380,7 @@ function renderHomeSection(container: HTMLElement) {
 }
 
 function renderAppSettingsSection(container: HTMLElement) {
-  const [dlDir, dataDir, osInfo, appVersion] = state.appPaths || ["…", "…", "…", "0.1.5"];
+  const [dlDir, dataDir, osInfo, appVersion] = state.appPaths || ["…", "…", "…", "0.1.6"];
   container.innerHTML = `
     <div class="page-header">
       <div>
