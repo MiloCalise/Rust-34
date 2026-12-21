@@ -17,10 +17,10 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.1.7",
+          "version": "0.1.8",
           "date": "2026-12-21",
-          "localizedDescription": "Fixed R34C2 deflate-compressed collection share codes and added SFW Blur eye button inside Collections and Post Viewer.",
-          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.7/Rust-34_v0.1.7_ios_unsigned.ipa",
+          "localizedDescription": "Native Safari/Chrome external links on iOS & Android (Donate, Bug Report, Updates), SFW Blur eye button in Collections overview, and WD14 Quick Action hidden on mobile.",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.8/Rust-34_v0.1.8_ios_unsigned.ipa",
           "size": 12000000,
           "minOSVersion": "15.0"
         }
