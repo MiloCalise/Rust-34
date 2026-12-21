@@ -1887,22 +1887,25 @@ label {
   .modal-header {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: 14px;
     flex-wrap: nowrap;
   }
 
   .modal-title-row {
     width: 100%;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
   }
 
   .modal-close-top {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     font-size: 20px;
     line-height: 1;
     flex-shrink: 0;
     border-radius: 8px;
+    margin-left: 10px;
   }
 
   #btn-close-modal {
@@ -1913,6 +1916,12 @@ label {
     flex-wrap: wrap;
     width: 100%;
     gap: 6px;
+    align-items: center;
+  }
+
+  #btn-download-media {
+    order: -1;
+    margin-right: auto;
   }
 
   .modal-actions > button {

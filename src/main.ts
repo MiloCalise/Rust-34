@@ -1871,6 +1871,84 @@ function searchTagInPosts(tag: string) {
   loadPosts(true);
 }
 
+let lastRenderedSection: MainSection = "home";
+const sectionHistory: MainSection[] = [];
+let navigatingBack = false;
+
+function handleAndroidBack(): boolean {
+  if (
+    langMenuOpen ||
+    state.previewAutoMenuOpen ||
+    state.previewColMenuOpen ||
+    document.querySelector(".grid-col-popover")
+  ) {
+    langMenuOpen = false;
+    state.previewAutoMenuOpen = false;
+    state.previewColMenuOpen = false;
+    closeGridCollectionPopover();
+    render();
+    return true;
+  }
+
+  if (state.showUpdateModal) {
+    state.showUpdateModal = false;
+    render();
+    return true;
+  }
+
+  if (state.showImportCollection) {
+    state.showImportCollection = false;
+    render();
+    return true;
+  }
+
+  if (state.previewIndex >= 0) {
+    closePreview();
+    return true;
+  }
+
+  if (state.section === "collections" && state.activeCollectionId) {
+    state.activeCollectionId = null;
+    state.renamingCollectionId = null;
+    render();
+    return true;
+  }
+
+  if (state.section === "account" && state.accountTab !== "overview") {
+    state.accountTab = "overview";
+    render();
+    return true;
+  }
+
+  if (state.section === "posts" && state.postsPage > 0) {
+    state.postsPage -= 1;
+    void loadPosts();
+    return true;
+  }
+
+  while (sectionHistory.length > 0) {
+    const prev = sectionHistory.pop()!;
+    if (prev !== state.section) {
+      navigatingBack = true;
+      state.section = prev;
+      render();
+      return true;
+    }
+  }
+
+  if (state.section !== "home") {
+    navigatingBack = true;
+    state.section = "home";
+    render();
+    return true;
+  }
+
+  return true;
+}
+
+(window as unknown as { __rust34HandleAndroidBack?: () => boolean }).__rust34HandleAndroidBack =
+  handleAndroidBack;
+
 function render() {
   if (state.loadingAuth) {
     appEl.innerHTML = `<div class="login-shell"><div class="login-card"><h1>Rust 34</h1><p class="subtitle">${esc(tr("checking_auth"))}</p></div></div>`;
@@ -1881,6 +1959,17 @@ function render() {
     renderLoginScreen();
     return;
   }
+
+  if (state.section !== lastRenderedSection) {
+    if (!navigatingBack) {
+      if (sectionHistory[sectionHistory.length - 1] !== lastRenderedSection) {
+        sectionHistory.push(lastRenderedSection);
+        if (sectionHistory.length > 20) sectionHistory.shift();
+      }
+    }
+    lastRenderedSection = state.section;
+  }
+  navigatingBack = false;
 
   const prevScroll = document.getElementById("main-content")?.scrollTop ?? 0;
   renderMainShell();

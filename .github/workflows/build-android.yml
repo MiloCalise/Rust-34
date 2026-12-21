@@ -48,8 +48,49 @@ jobs:
 
       - name: Initialize & Build Android APK
         run: |
+          set -euo pipefail
           npx tauri android init --ci
           npx tauri icon public/rust34-logo.png
+
+          # Intercept Android back gesture / back button so it navigates in-app and never quits
+          MAIN_ACT=$(find src-tauri/gen/android/app/src/main/java -name MainActivity.kt | head -n 1)
+          echo "Patching $MAIN_ACT for in-app Android back gesture..."
+          PKG_LINE=$(grep -m 1 '^package ' "$MAIN_ACT")
+          cat <<EOF > "$MAIN_ACT"
+          $PKG_LINE
+
+          import android.os.Bundle
+          import android.webkit.WebView
+          import androidx.activity.OnBackPressedCallback
+          import androidx.activity.enableEdgeToEdge
+
+          class MainActivity : TauriActivity() {
+            private var tauriWebView: WebView? = null
+
+            private val backCallback = object : OnBackPressedCallback(true) {
+              override fun handleOnBackPressed() {
+                tauriWebView?.evaluateJavascript(
+                  "window.__rust34HandleAndroidBack && window.__rust34HandleAndroidBack();",
+                  null
+                )
+              }
+            }
+
+            override fun onCreate(savedInstanceState: Bundle?) {
+              enableEdgeToEdge()
+              super.onCreate(savedInstanceState)
+              onBackPressedDispatcher.addCallback(this, backCallback)
+            }
+
+            override fun onWebViewCreate(webView: WebView) {
+              super.onWebViewCreate(webView)
+              tauriWebView = webView
+              backCallback.remove()
+              onBackPressedDispatcher.addCallback(this, backCallback)
+            }
+          }
+          EOF
+
           npx tauri android build --apk --target aarch64
 
       - name: Sign & Package APK
