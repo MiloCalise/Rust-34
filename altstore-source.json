@@ -17,10 +17,10 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.1.6",
+          "version": "0.1.7",
           "date": "2026-12-21",
-          "localizedDescription": "Mobile UI polish (zero overflow on Home/Settings/Posts/Collections, fitted waifu counter, 2-col filters, always-visible modal close button, desktop-only WD14 hidden on mobile) and compressed R34C2 share codes.",
-          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.6/Rust-34_v0.1.6_ios_unsigned.ipa",
+          "localizedDescription": "Fixed R34C2 deflate-compressed collection share codes and added SFW Blur eye button inside Collections and Post Viewer.",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.7/Rust-34_v0.1.7_ios_unsigned.ipa",
           "size": 12000000,
           "minOSVersion": "15.0"
         }
