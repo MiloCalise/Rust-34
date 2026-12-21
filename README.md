@@ -102,6 +102,9 @@ All pre-built installers, executables, and mobile packages are published on the 
 ### Posts Explorer
 ![Posts Explorer](docs/screenshots/posts-explorer.png)
 
+### Collections & Serverless Sharing
+![Collections](docs/screenshots/collections.png)
+
 ### My Account
 ![My Account](docs/screenshots/my-account.png)
 
