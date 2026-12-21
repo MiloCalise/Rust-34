@@ -906,6 +906,17 @@ async function initViewerWindow() {
             }</span>
           </div>
           <div class="modal-actions">
+            <button
+              id="btn-viewer-sfw-blur"
+              type="button"
+              data-sfw-blur-btn
+              class="${sfwBlurEnabled ? "primary" : ""}"
+              title="${esc(tr("sfw_blur_tooltip"))}"
+              aria-label="${esc(tr("sfw_blur_tooltip"))}"
+              style="padding:7px 9px; display:inline-flex; align-items:center;"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
             <button id="btn-prev-preview" ${!hasPrev ? "disabled" : ""}>←</button>
             <button id="btn-next-preview" ${!hasNext ? "disabled" : ""}>→</button>
             <div class="auto-split-wrap" id="auto-split-wrap">
@@ -1090,6 +1101,7 @@ async function initViewerWindow() {
       if (q) invoke("viewer_search_tag", { tag: q });
     });
 
+    document.getElementById("btn-viewer-sfw-blur")?.addEventListener("click", toggleSfwBlur);
     document.getElementById("btn-prev-preview")?.addEventListener("click", () => void step(-1));
     document.getElementById("btn-next-preview")?.addEventListener("click", () => void step(1));
 
@@ -3772,11 +3784,11 @@ async function encodeCollectionShareCode(col: PostCollection): Promise<string> {
 
   if (typeof CompressionStream !== "undefined") {
     try {
-      const cs = new CompressionStream("deflate-raw");
-      const writer = cs.writable.getWriter();
-      await writer.write(rawBytes);
-      await writer.close();
-      const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+      const compressed = new Uint8Array(
+        await new Response(
+          new Blob([rawBytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))
+        ).arrayBuffer()
+      );
       if (compressed.length < rawBytes.length) {
         return `R34C2-${bytesToB64Url(compressed)}`;
       }
@@ -3799,11 +3811,13 @@ async function decodeCollectionShareCode(
     let bytes = b64UrlToBytes(trimmed.slice(6));
     if (isV2) {
       if (typeof DecompressionStream === "undefined") return null;
-      const ds = new DecompressionStream("deflate-raw");
-      const writer = ds.writable.getWriter();
-      await writer.write(new Uint8Array(bytes));
-      await writer.close();
-      bytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+      bytes = new Uint8Array(
+        await new Response(
+          new Blob([new Uint8Array(bytes)])
+            .stream()
+            .pipeThrough(new DecompressionStream("deflate-raw"))
+        ).arrayBuffer()
+      );
     }
     const decoded = new TextDecoder().decode(bytes);
     const nl = decoded.indexOf("\n");
@@ -3879,7 +3893,18 @@ function renderCollectionsSection(container: HTMLElement) {
           `
           }
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button
+            id="btn-col-sfw-blur"
+            type="button"
+            data-sfw-blur-btn
+            class="${sfwBlurEnabled ? "primary" : ""}"
+            title="${esc(tr("sfw_blur_tooltip"))}"
+            aria-label="${esc(tr("sfw_blur_tooltip"))}"
+            style="padding:7px 10px; display:inline-flex; align-items:center;"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          </button>
           <button type="button" id="btn-col-autoscroll" class="primary" ${activeCol.posts.length === 0 ? "disabled" : ""}>${esc(tr("collection_autoscroll"))}</button>
           <button type="button" id="btn-col-download-all" ${activeCol.posts.length === 0 || state.downloadingCollection ? "disabled" : ""}>${
             state.downloadingCollection && state.colDownloadProgress
@@ -3944,6 +3969,7 @@ function renderCollectionsSection(container: HTMLElement) {
       }
     `;
 
+    document.getElementById("btn-col-sfw-blur")?.addEventListener("click", toggleSfwBlur);
     document.getElementById("btn-col-back")?.addEventListener("click", () => {
       state.activeCollectionId = null;
       state.renamingCollectionId = null;
@@ -4226,6 +4252,17 @@ function renderPreviewModal(post: R34Post): string {
             <button id="btn-close-modal-top" class="mobile-only-btn modal-close-top" aria-label="Close">×</button>
           </div>
           <div class="modal-actions">
+            <button
+              id="btn-viewer-sfw-blur"
+              type="button"
+              data-sfw-blur-btn
+              class="${sfwBlurEnabled ? "primary" : ""}"
+              title="${esc(tr("sfw_blur_tooltip"))}"
+              aria-label="${esc(tr("sfw_blur_tooltip"))}"
+              style="padding:7px 9px; display:inline-flex; align-items:center;"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
             <button id="btn-prev-preview" ${!hasPrev ? "disabled" : ""}>←</button>
             <button id="btn-next-preview" ${!hasNext ? "disabled" : ""}>→</button>
             <div class="auto-split-wrap" id="modal-auto-wrap">
@@ -4386,6 +4423,7 @@ function wirePreviewModal(post: R34Post) {
   document.getElementById("modal-backdrop")?.addEventListener("click", (e) => {
     if ((e.target as HTMLElement).id === "modal-backdrop") closePreview();
   });
+  document.getElementById("btn-viewer-sfw-blur")?.addEventListener("click", toggleSfwBlur);
   document.getElementById("btn-close-modal")?.addEventListener("click", closePreview);
   document.getElementById("btn-close-modal-top")?.addEventListener("click", closePreview);
   document.getElementById("btn-prev-preview")?.addEventListener("click", () => stepPreview(-1));
