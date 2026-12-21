@@ -30,6 +30,9 @@
 ### Upload & Local WD14 AI Tagger
 ![Upload & WD14 Tagger](docs/screenshots/upload-wd14.png)
 
+### Watermark Generator
+![Watermark Generator](docs/screenshots/watermark.png)
+
 ### Settings & Customization
 ![Settings](docs/screenshots/settings.png)
 
@@ -65,7 +68,7 @@
 
 ### Native Media Viewer (Desktop & Mobile)
 - **Desktop**: independent movable, resizable, minimizable native window (multi-monitor friendly).
-- **iOS & Android**: full-screen touch viewer with left/right **swipe navigation**, `playsinline` video, and always-accessible top-right close button.
+- **iOS & Android**: full-screen touch viewer with left/right **swipe navigation**, **fullscreen image/GIF lightbox** (pinch-to-zoom up to 600%, double-tap zoom, and **Fit Width** vertical scroll mode for tall manga panels), immersive **fullscreen video playback** on both iOS & Android, and **in-app Android back gesture** navigation that never accidentally quits the app.
 - **Next-image preloading** for instant transitions when stepping or auto-scrolling.
 - **Image Zoom & Manga Mode** *(Desktop)*: zoom (`50%`–`400%`), **Fit Width** mode (`W` or 1-click on tall strips) for vertical manga/comic reading, `Ctrl + Wheel` zoom, and click-and-drag panning.
 - **Auto-Scroll (Slideshow)** split-control menu:
@@ -87,6 +90,12 @@
   - `WD EVA02 Large Tagger v3` *(highest accuracy)*
 - In-app model downloader from HuggingFace with live progress bar.
 - **Automatic title generation** from detected characters & descriptive tags + live `rule34.xxx` tag autocomplete + 1-click **Copy tags & open Upload**.
+
+### Watermark Generator (Desktop only)
+- Apply a **custom text/phrase** (color picker, presets, optional drop shadow) or a **logo image** (PNG/WebP/JPG) with **real-time canvas preview**.
+- **9 classic positions** (`3×3` grid) + live **Opacity**, **Size**, and **Edge Margin** sliders.
+- Supports **Single Image** or **Folder (Batch)** conversion with both **Apply to All** and step-by-step **Apply & Next** (so you can adjust watermark placement per image inside a folder).
+- Fast native Rust `image` processing (`Lanczos3` + alpha compositing) — **originals are never overwritten** (exported to a dedicated `watermarked/` or custom output folder).
 
 ### Settings, Themes & 9 Languages
 - **Themes**: `System` (follows OS Dark/Light mode in real time), `Dark`, and `Light`.
