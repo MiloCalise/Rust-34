@@ -2627,6 +2627,88 @@ label {
   line-height: 1;
 }
 
+/* ===== Rule34 Tag Category Colors (Artist / Copyright / Character / Meta / General) ===== */
+.chip.tag-artist {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+.chip.tag-artist:hover {
+  background: rgba(248, 113, 113, 0.25);
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.chip.tag-copyright {
+  background: rgba(217, 70, 239, 0.14);
+  border-color: rgba(217, 70, 239, 0.45);
+  color: #e879f9;
+}
+.chip.tag-copyright:hover {
+  background: rgba(217, 70, 239, 0.25);
+  border-color: #d946ef;
+  color: #f5d0fe;
+}
+
+.chip.tag-character {
+  background: rgba(74, 222, 128, 0.13);
+  border-color: rgba(74, 222, 128, 0.42);
+  color: #86efac;
+}
+.chip.tag-character:hover {
+  background: rgba(74, 222, 128, 0.24);
+  border-color: #4ade80;
+  color: #bbf7d0;
+}
+
+.chip.tag-meta {
+  background: rgba(251, 146, 60, 0.14);
+  border-color: rgba(251, 146, 60, 0.45);
+  color: #fdba74;
+}
+.chip.tag-meta:hover {
+  background: rgba(251, 146, 60, 0.25);
+  border-color: #fb923c;
+  color: #fed7aa;
+}
+
+.chip.tag-general {
+  background: rgba(96, 165, 250, 0.12);
+  border-color: rgba(96, 165, 250, 0.34);
+  color: #93c5fd;
+}
+.chip.tag-general:hover {
+  background: rgba(96, 165, 250, 0.22);
+  border-color: #60a5fa;
+  color: #bfdbfe;
+}
+
+:root[data-theme="light"] .chip.tag-artist {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(220, 38, 38, 0.38);
+  color: #b91c1c;
+}
+:root[data-theme="light"] .chip.tag-copyright {
+  background: rgba(162, 28, 175, 0.1);
+  border-color: rgba(162, 28, 175, 0.38);
+  color: #9333ea;
+}
+:root[data-theme="light"] .chip.tag-character {
+  background: rgba(22, 163, 74, 0.1);
+  border-color: rgba(22, 163, 74, 0.38);
+  color: #15803d;
+}
+:root[data-theme="light"] .chip.tag-meta {
+  background: rgba(234, 88, 12, 0.1);
+  border-color: rgba(234, 88, 12, 0.38);
+  color: #c2410c;
+}
+:root[data-theme="light"] .chip.tag-general {
+  background: rgba(37, 99, 235, 0.09);
+  border-color: rgba(37, 99, 235, 0.32);
+  color: #1d4ed8;
+}
+
 .fs-lightbox {
   position: fixed;
   inset: 0;

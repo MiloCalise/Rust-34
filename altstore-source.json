@@ -17,10 +17,10 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.1.11",
+          "version": "0.1.12",
           "date": "2026-12-21",
-          "localizedDescription": "Mobile fullscreen zoom & scroll viewer for images/GIFs (with pinch-to-zoom and Fit Width manga mode), Android immersive video fullscreen fix, and Desktop Watermark Generator.",
-          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.11/Rust-34_v0.1.11_ios_unsigned.ipa",
+          "localizedDescription": "Instant 100% local Rule34-style color-coded & ordered post tags (Characters, Meta, General) across Desktop and Mobile with zero extra API calls.",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.12/Rust-34_v0.1.12_ios_unsigned.ipa",
           "size": 12000000,
           "minOSVersion": "15.0"
         }

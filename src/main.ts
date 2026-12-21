@@ -249,6 +249,87 @@ let autocompleteTimer: number | null = null;
 let langMenuOpen = false;
 let postsRequestSeq = 0;
 
+// 100% local instant Rule34 tag category classifier (0 API calls, 0ms latency)
+// Category codes: 0=General (blue), 1=Artist (red), 3=Copyright (purple), 4=Character (green), 5=Meta (orange)
+const LOCAL_META_TAGS = new Set([
+  "ai_generated", "stable_diffusion", "novelai", "midjourney", "nai_diffusion", "dall-e",
+  "hi_res", "highres", "high_res", "high_resolution", "high_quality", "absurdres",
+  "incredibly_absurdres", "ultra_high_res", "lowres", "4k", "8k", "60fps",
+  "animated", "animation", "video", "mp4", "webm", "gif", "animated_gif", "animated_png",
+  "sound", "audio", "voice_acted", "music", "loop", "seamless_loop",
+  "uncensored", "censored", "mosaic_censoring", "bar_censor", "light_censor",
+  "self_upload", "commissioned", "commission", "patreon", "fanbox", "pixiv",
+  "gumroad", "subscribestar", "ko-fi", "english", "translated", "translation_request",
+  "english_text", "japanese_text", "chinese_text", "korean_text", "text", "dialogue",
+  "speech_bubble", "comic", "4koma", "manga", "doujinshi", "webcomic",
+  "monochrome", "greyscale", "sketch", "lineart", "wip", "watermark", "web_address",
+  "signature", "dated", "artist_name", "tagme", "bad_id", "duplicate", "edit", "collage",
+  "3d", "2d", "blender", "sfm", "source_filmmaker", "mmd", "mikumikudance", "koikatsu",
+  "daz_studio", "vrchat", "live2d", "spine", "flash", "pixel_art", "vector",
+  "official_art", "screencap", "screenshot", "wallpaper", "widescreen",
+  "transparent_background", "alpha_channel",
+]);
+
+const NON_CHAR_PAREN_SUFFIXES = new Set([
+  "cosplay", "style", "disambiguation", "meme", "parody",
+  "object", "clothing", "weapon", "pose", "species", "race", "anatomy", "costume", "outfit",
+]);
+
+function classifyTagLocal(tag: string): number {
+  const lower = tag.toLowerCase();
+  if (LOCAL_META_TAGS.has(lower) || lower.startsWith("ai_") || lower.endsWith("_censor") || lower.endsWith("_censoring")) {
+    return 5; // Meta (orange)
+  }
+  const parenIdx = lower.lastIndexOf("_(");
+  if (parenIdx > 0 && lower.endsWith(")")) {
+    const inside = lower.slice(parenIdx + 2, -1);
+    if (inside === "artist") return 1; // Artist (red)
+    if (inside === "series" || inside === "game" || inside === "anime" || inside === "manga" || inside === "franchise") {
+      return 3; // Copyright (purple)
+    }
+    if (inside.length > 0 && !NON_CHAR_PAREN_SUFFIXES.has(inside)) {
+      return 4; // Character (green)
+    }
+  }
+  return 0; // General (blue)
+}
+
+function tagTypeSortRank(ty: number): number {
+  switch (ty) {
+    case 1: return 0; // Artist (red)
+    case 3: return 1; // Copyright (purple)
+    case 4: return 2; // Character (green)
+    case 5: return 3; // Meta (orange)
+    default: return 4; // General (blue)
+  }
+}
+
+function tagTypeCssClass(ty: number): string {
+  switch (ty) {
+    case 1: return "tag-artist";
+    case 3: return "tag-copyright";
+    case 4: return "tag-character";
+    case 5: return "tag-meta";
+    default: return "tag-general";
+  }
+}
+
+function renderColoredTagChipsHtml(rawTags: string): string {
+  const unique = Array.from(new Set(rawTags.split(/\s+/).filter(Boolean)));
+  unique.sort((a, b) => {
+    const ra = tagTypeSortRank(classifyTagLocal(a));
+    const rb = tagTypeSortRank(classifyTagLocal(b));
+    if (ra !== rb) return ra - rb;
+    return a.localeCompare(b);
+  });
+  return unique
+    .map((tag) => {
+      const cls = tagTypeCssClass(classifyTagLocal(tag));
+      return `<span class="chip ${cls}" data-search-tag="${esc(tag)}">${esc(tag)}</span>`;
+    })
+    .join("");
+}
+
 let sfwBlurEnabled = localStorage.getItem("rust34_sfw_blur") === "1";
 
 function applySfwBlur() {
@@ -1122,12 +1203,8 @@ async function initViewerWindow() {
         }
 
         <div class="muted" style="margin-bottom:6px;">${esc(tr("click_tag_hint"))}</div>
-        <div class="tag-chips">
-          ${post.tags
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((tTag) => `<span class="chip" data-search-tag="${esc(tTag)}">${esc(tTag)}</span>`)
-            .join("")}
+        <div class="tag-chips" id="viewer-tag-chips" data-post-id="${post.id}">
+          ${renderColoredTagChipsHtml(post.tags)}
         </div>
       </div>
     `;
@@ -4623,12 +4700,8 @@ function renderPreviewModal(post: R34Post): string {
         }
 
         <div class="muted" style="margin-bottom:6px;">${esc(tr("click_tag_hint"))}</div>
-        <div class="tag-chips">
-          ${post.tags
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((tag) => `<span class="chip" data-search-tag="${esc(tag)}">${esc(tag)}</span>`)
-            .join("")}
+        <div class="tag-chips" id="modal-tag-chips" data-post-id="${post.id}">
+          ${renderColoredTagChipsHtml(post.tags)}
         </div>
       </div>
     </div>
