@@ -1918,6 +1918,9 @@ function openPreview(
 
 function closePreview() {
   clearModalAutoTimer();
+  const androidBridge = (window as unknown as { Rust34Android?: { setFullscreen: (v: boolean) => void } })
+    .Rust34Android;
+  androidBridge?.setFullscreen(false);
   state.previewAutoPlay = false;
   state.previewColMenuOpen = false;
   state.previewAutoMenuOpen = false;
@@ -1955,6 +1958,19 @@ const sectionHistory: MainSection[] = [];
 let navigatingBack = false;
 
 function handleAndroidBack(): boolean {
+  const activeVidFs = document.querySelector<HTMLElement>(".modal-media.video-fs-active");
+  if (activeVidFs) {
+    activeVidFs.classList.remove("video-fs-active");
+    const btn = document.getElementById("btn-modal-video-fs");
+    if (btn) {
+      btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
+    }
+    const androidBridge = (window as unknown as { Rust34Android?: { setFullscreen: (v: boolean) => void } })
+      .Rust34Android;
+    androidBridge?.setFullscreen(false);
+    return true;
+  }
+
   if (state.previewFullscreen) {
     state.previewFullscreen = false;
     render();
@@ -4567,7 +4583,14 @@ function renderPreviewModal(post: R34Post): string {
         <div class="modal-media" id="modal-media-swipe">
           ${
             isVid
-              ? `<video id="modal-video" src="${esc(post.file_url)}" controls playsinline autoplay ${state.previewAutoPlay ? "" : "loop"}></video>`
+              ? `<video id="modal-video" src="${esc(post.file_url)}" controls playsinline autoplay ${state.previewAutoPlay ? "" : "loop"}></video>
+                 ${
+                   (window as unknown as { Rust34Android?: unknown }).Rust34Android
+                     ? `<button type="button" id="btn-modal-video-fs" class="modal-fs-trigger video-fs-btn" title="Fullscreen" aria-label="Fullscreen">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+                        </button>`
+                     : ""
+                 }`
               : `<img id="modal-img" src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" style="cursor:zoom-in;" />
                  <button type="button" id="btn-modal-fullscreen" class="modal-fs-trigger" title="Fullscreen & Zoom" aria-label="Fullscreen">
                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
@@ -4797,6 +4820,21 @@ function wirePreviewModal(post: R34Post) {
       const tag = chip.dataset.searchTag;
       if (tag) searchTagInPosts(tag);
     });
+  });
+
+  document.getElementById("btn-modal-video-fs")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const wrap = document.getElementById("modal-media-swipe");
+    const btn = document.getElementById("btn-modal-video-fs");
+    if (!wrap || !btn) return;
+    const entering = !wrap.classList.contains("video-fs-active");
+    wrap.classList.toggle("video-fs-active", entering);
+    btn.innerHTML = entering
+      ? "×"
+      : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
+    const androidBridge = (window as unknown as { Rust34Android?: { setFullscreen: (v: boolean) => void } })
+      .Rust34Android;
+    androidBridge?.setFullscreen(entering);
   });
 
   // Open mobile fullscreen zoomable lightbox on image/GIF tap or button click

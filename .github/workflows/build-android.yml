@@ -70,6 +70,7 @@ jobs:
           import android.view.ViewGroup
           import android.webkit.ConsoleMessage
           import android.webkit.GeolocationPermissions
+          import android.webkit.JavascriptInterface
           import android.webkit.JsPromptResult
           import android.webkit.JsResult
           import android.webkit.PermissionRequest
@@ -88,6 +89,21 @@ jobs:
             private var fullscreenContainer: FrameLayout? = null
             private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
+            private fun setImmersiveFullscreen(enabled: Boolean) {
+              runOnUiThread {
+                val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+                if (enabled) {
+                  ctrl?.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                  ctrl?.hide(WindowInsetsCompat.Type.systemBars())
+                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                } else {
+                  ctrl?.show(WindowInsetsCompat.Type.systemBars())
+                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+              }
+            }
+
             private fun exitVideoFullscreen() {
               val container = fullscreenContainer ?: return
               val decor = window.decorView as? FrameLayout
@@ -96,10 +112,14 @@ jobs:
               val cb = customViewCallback
               customViewCallback = null
               cb?.onCustomViewHidden()
-              WindowCompat.getInsetsController(window, window.decorView)?.show(
-                WindowInsetsCompat.Type.systemBars()
-              )
-              requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+              setImmersiveFullscreen(false)
+            }
+
+            inner class AndroidBridge {
+              @JavascriptInterface
+              fun setFullscreen(enabled: Boolean) {
+                setImmersiveFullscreen(enabled)
+              }
             }
 
             private val backCallback = object : OnBackPressedCallback(true) {
@@ -124,99 +144,98 @@ jobs:
             override fun onWebViewCreate(webView: WebView) {
               super.onWebViewCreate(webView)
               tauriWebView = webView
+              webView.addJavascriptInterface(AndroidBridge(), "Rust34Android")
 
-              val baseClient: WebChromeClient? =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) webView.webChromeClient else null
+              // Post onto the UI looper so we wrap Wry's RustWebChromeClient AFTER Wry attaches it
+              webView.post {
+                val baseClient: WebChromeClient? =
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) webView.webChromeClient else null
 
-              webView.webChromeClient = object : WebChromeClient() {
-                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                  if (view == null) {
-                    callback?.onCustomViewHidden()
-                    return
-                  }
-                  if (fullscreenContainer != null) {
-                    exitVideoFullscreen()
-                  }
-                  customViewCallback = callback
-                  val container = FrameLayout(this@MainActivity).apply {
-                    setBackgroundColor(Color.BLACK)
-                    layoutParams = FrameLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    addView(
-                      view,
-                      FrameLayout.LayoutParams(
+                webView.webChromeClient = object : WebChromeClient() {
+                  override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) {
+                      callback?.onCustomViewHidden()
+                      return
+                    }
+                    if (fullscreenContainer != null) {
+                      exitVideoFullscreen()
+                    }
+                    customViewCallback = callback
+                    val container = FrameLayout(this@MainActivity).apply {
+                      setBackgroundColor(Color.BLACK)
+                      layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                       )
-                    )
+                      addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                      )
+                    }
+                    fullscreenContainer = container
+                    (window.decorView as? FrameLayout)?.addView(container)
+                    setImmersiveFullscreen(true)
                   }
-                  fullscreenContainer = container
-                  (window.decorView as? FrameLayout)?.addView(container)
-                  WindowCompat.getInsetsController(window, window.decorView)?.let { ctrl ->
-                    ctrl.systemBarsBehavior =
-                      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    ctrl.hide(WindowInsetsCompat.Type.systemBars())
+
+                  override fun onHideCustomView() {
+                    exitVideoFullscreen()
                   }
-                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
-                }
 
-                override fun onHideCustomView() {
-                  exitVideoFullscreen()
-                }
+                  override fun onShowFileChooser(
+                    wv: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                  ): Boolean {
+                    return baseClient?.onShowFileChooser(wv, filePathCallback, fileChooserParams)
+                      ?: super.onShowFileChooser(wv, filePathCallback, fileChooserParams)
+                  }
 
-                override fun onShowFileChooser(
-                  wv: WebView?,
-                  filePathCallback: ValueCallback<Array<Uri>>?,
-                  fileChooserParams: FileChooserParams?
-                ): Boolean {
-                  return baseClient?.onShowFileChooser(wv, filePathCallback, fileChooserParams)
-                    ?: super.onShowFileChooser(wv, filePathCallback, fileChooserParams)
-                }
+                  override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (baseClient != null) baseClient.onPermissionRequest(request)
+                    else super.onPermissionRequest(request)
+                  }
 
-                override fun onPermissionRequest(request: PermissionRequest?) {
-                  if (baseClient != null) baseClient.onPermissionRequest(request)
-                  else super.onPermissionRequest(request)
-                }
+                  override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    baseClient?.onProgressChanged(view, newProgress)
+                    super.onProgressChanged(view, newProgress)
+                  }
 
-                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                  baseClient?.onProgressChanged(view, newProgress)
-                  super.onProgressChanged(view, newProgress)
-                }
+                  override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    return baseClient?.onConsoleMessage(consoleMessage)
+                      ?: super.onConsoleMessage(consoleMessage)
+                  }
 
-                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                  return baseClient?.onConsoleMessage(consoleMessage)
-                    ?: super.onConsoleMessage(consoleMessage)
-                }
+                  override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                    return baseClient?.onJsAlert(view, url, message, result)
+                      ?: super.onJsAlert(view, url, message, result)
+                  }
 
-                override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                  return baseClient?.onJsAlert(view, url, message, result)
-                    ?: super.onJsAlert(view, url, message, result)
-                }
+                  override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                    return baseClient?.onJsConfirm(view, url, message, result)
+                      ?: super.onJsConfirm(view, url, message, result)
+                  }
 
-                override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                  return baseClient?.onJsConfirm(view, url, message, result)
-                    ?: super.onJsConfirm(view, url, message, result)
-                }
+                  override fun onJsPrompt(
+                    view: WebView?,
+                    url: String?,
+                    message: String?,
+                    defaultValue: String?,
+                    result: JsPromptResult?
+                  ): Boolean {
+                    return baseClient?.onJsPrompt(view, url, message, defaultValue, result)
+                      ?: super.onJsPrompt(view, url, message, defaultValue, result)
+                  }
 
-                override fun onJsPrompt(
-                  view: WebView?,
-                  url: String?,
-                  message: String?,
-                  defaultValue: String?,
-                  result: JsPromptResult?
-                ): Boolean {
-                  return baseClient?.onJsPrompt(view, url, message, defaultValue, result)
-                    ?: super.onJsPrompt(view, url, message, defaultValue, result)
-                }
-
-                override fun onGeolocationPermissionsShowPrompt(
-                  origin: String?,
-                  callback: GeolocationPermissions.Callback?
-                ) {
-                  if (baseClient != null) baseClient.onGeolocationPermissionsShowPrompt(origin, callback)
-                  else super.onGeolocationPermissionsShowPrompt(origin, callback)
+                  override fun onGeolocationPermissionsShowPrompt(
+                    origin: String?,
+                    callback: GeolocationPermissions.Callback?
+                  ) {
+                    if (baseClient != null) baseClient.onGeolocationPermissionsShowPrompt(origin, callback)
+                    else super.onGeolocationPermissionsShowPrompt(origin, callback)
+                  }
                 }
               }
 
