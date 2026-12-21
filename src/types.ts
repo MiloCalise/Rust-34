@@ -100,3 +100,30 @@ export interface CollectionDownloadProgress {
   failed: number;
   folder: string;
 }
+
+export interface WatermarkSourceInfo {
+  path: string;
+  is_folder: boolean;
+  total_images: number;
+  sample_index: number;
+  sample_path: string;
+  sample_name: string;
+  sample_data_url: string;
+  sample_width: number;
+  sample_height: number;
+  default_output_dir: string;
+}
+
+export interface WatermarkProgressEvent {
+  done: number;
+  total: number;
+  current_file: string;
+  failed: number;
+}
+
+export interface WatermarkResult {
+  processed: number;
+  failed: number;
+  output_dir: string;
+  elapsed_ms: number;
+}

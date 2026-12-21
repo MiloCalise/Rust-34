@@ -191,3 +191,45 @@ pub struct UpdateInfo {
     pub release_name: String,
     pub release_notes: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatermarkSourceInfo {
+    pub path: String,
+    pub is_folder: bool,
+    pub total_images: usize,
+    pub sample_index: usize,
+    pub sample_path: String,
+    pub sample_name: String,
+    pub sample_data_url: String,
+    pub sample_width: u32,
+    pub sample_height: u32,
+    pub default_output_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatermarkRequest {
+    pub source_path: String,
+    pub is_folder: bool,
+    pub output_dir: String,
+    pub overlay_png_base64: String,
+    pub opacity: f32,
+    pub scale_percent: f32,
+    pub position: String,
+    pub margin_percent: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatermarkProgressEvent {
+    pub done: usize,
+    pub total: usize,
+    pub current_file: String,
+    pub failed: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatermarkResult {
+    pub processed: usize,
+    pub failed: usize,
+    pub output_dir: String,
+    pub elapsed_ms: u128,
+}

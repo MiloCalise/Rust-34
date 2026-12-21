@@ -11,10 +11,30 @@ import type {
   R34Post,
   TaggerPrediction,
   TagSuggestion,
+  WatermarkProgressEvent,
+  WatermarkResult,
+  WatermarkSourceInfo,
   Wd14ModelInfo,
 } from "./types";
 
-type MainSection = "home" | "posts" | "collections" | "account" | "upload" | "settings";
+type MainSection =
+  | "home"
+  | "posts"
+  | "collections"
+  | "account"
+  | "upload"
+  | "watermark"
+  | "settings";
+type WatermarkPosition =
+  | "top-left"
+  | "top-center"
+  | "top-right"
+  | "middle-left"
+  | "center"
+  | "middle-right"
+  | "bottom-left"
+  | "bottom-center"
+  | "bottom-right";
 type AccountTab = "overview" | "my-posts" | "favorites" | "settings";
 type MediaFilter = "all" | "image" | "gif" | "video";
 type RatingFilter = "all" | "questionable" | "explicit";
@@ -103,6 +123,27 @@ interface AppState {
   previewAutoRandom: boolean;
   previewColMenuOpen: boolean;
   previewAutoMenuOpen: boolean;
+  previewFullscreen: boolean;
+  // Watermark Generator (Desktop only)
+  wmSource: WatermarkSourceInfo | null;
+  wmLoadingSource: boolean;
+  wmType: "text" | "logo";
+  wmText: string;
+  wmTextColor: string;
+  wmTextShadow: boolean;
+  wmLogoDataUrl: string | null;
+  wmLogoName: string;
+  wmPosition: WatermarkPosition;
+  wmOpacity: number;
+  wmScale: number;
+  wmMargin: number;
+  wmOutputDir: string;
+  wmRunning: boolean;
+  wmProgress: WatermarkProgressEvent | null;
+  wmResult: WatermarkResult | null;
+  wmStepDoneCount: number;
+  wmStepNotice: string;
+  wmError: string;
 }
 
 const state: AppState = {
@@ -181,6 +222,26 @@ const state: AppState = {
   previewAutoRandom: false,
   previewColMenuOpen: false,
   previewAutoMenuOpen: false,
+  previewFullscreen: false,
+  wmSource: null,
+  wmLoadingSource: false,
+  wmType: "text",
+  wmText: "© Rust 34",
+  wmTextColor: "#ffffff",
+  wmTextShadow: true,
+  wmLogoDataUrl: null,
+  wmLogoName: "",
+  wmPosition: "bottom-right",
+  wmOpacity: 65,
+  wmScale: 22,
+  wmMargin: 3,
+  wmOutputDir: "",
+  wmRunning: false,
+  wmProgress: null,
+  wmResult: null,
+  wmStepDoneCount: 0,
+  wmStepNotice: "",
+  wmError: "",
 };
 
 const appEl = document.getElementById("app")!;
@@ -1553,6 +1614,21 @@ async function init() {
     }
   });
 
+  await listen<WatermarkProgressEvent>("watermark-progress", (ev) => {
+    state.wmProgress = ev.payload;
+    const fill = document.getElementById("wm-progress-fill");
+    const label = document.getElementById("wm-progress-label");
+    if (fill && ev.payload.total > 0) {
+      fill.style.width = `${((ev.payload.done / ev.payload.total) * 100).toFixed(1)}%`;
+    }
+    if (label) {
+      label.textContent = `${tr("wm_applying", {
+        done: ev.payload.done,
+        total: ev.payload.total,
+      })} — ${ev.payload.current_file}`;
+    }
+  });
+
   window.addEventListener("click", () => {
     closeGridCollectionPopover();
     if (langMenuOpen || state.previewColMenuOpen || state.previewAutoMenuOpen) {
@@ -1833,6 +1909,7 @@ function openPreview(
     state.previewAutoPlay = startAuto && list.length > 1;
     state.previewColMenuOpen = false;
     state.previewAutoMenuOpen = false;
+    state.previewFullscreen = false;
     state.downloadStatusMsg = "";
     state.downloadingMedia = false;
     render();
@@ -1844,6 +1921,7 @@ function closePreview() {
   state.previewAutoPlay = false;
   state.previewColMenuOpen = false;
   state.previewAutoMenuOpen = false;
+  state.previewFullscreen = false;
   state.previewIndex = -1;
   state.previewList = [];
   state.downloadStatusMsg = "";
@@ -1859,6 +1937,7 @@ function stepPreview(delta: number) {
   }
   if (next >= 0 && next < len) {
     state.previewIndex = next;
+    state.previewFullscreen = false;
     state.downloadStatusMsg = "";
     render();
   }
@@ -1876,6 +1955,12 @@ const sectionHistory: MainSection[] = [];
 let navigatingBack = false;
 
 function handleAndroidBack(): boolean {
+  if (state.previewFullscreen) {
+    state.previewFullscreen = false;
+    render();
+    return true;
+  }
+
   if (
     langMenuOpen ||
     state.previewAutoMenuOpen ||
@@ -2114,6 +2199,10 @@ function renderMainShell() {
             <span>Upload & WD14</span>
             <span class="badge ok">AI</span>
           </button>
+          <button class="nav-btn ${state.section === "watermark" ? "active" : ""}" data-nav="watermark">
+            <span>${esc(tr("nav_watermark"))}</span>
+            <span class="badge ok">Tool</span>
+          </button>
         </nav>
 
         <div class="sidebar-footer">
@@ -2225,6 +2314,8 @@ function renderMainShell() {
     renderAccountSection(container);
   } else if (state.section === "upload") {
     renderUploadSection(container);
+  } else if (state.section === "watermark") {
+    renderWatermarkSection(container);
   } else {
     renderAppSettingsSection(container);
   }
@@ -2311,6 +2402,8 @@ function renderHomeSection(container: HTMLElement) {
           <button type="button" class="home-link-btn" data-home-nav="account">My Account</button>
           <span class="home-sep desktop-only-nav" aria-hidden="true"></span>
           <button type="button" class="home-link-btn desktop-only-nav" data-home-nav="upload">Upload &amp; WD14</button>
+          <span class="home-sep desktop-only-nav" aria-hidden="true"></span>
+          <button type="button" class="home-link-btn desktop-only-nav" data-home-nav="watermark">${esc(tr("nav_watermark"))}</button>
         </div>
 
         <form class="home-search-form" id="home-search-form" autocomplete="off">
@@ -4475,9 +4568,36 @@ function renderPreviewModal(post: R34Post): string {
           ${
             isVid
               ? `<video id="modal-video" src="${esc(post.file_url)}" controls playsinline autoplay ${state.previewAutoPlay ? "" : "loop"}></video>`
-              : `<img src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" />`
+              : `<img id="modal-img" src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" style="cursor:zoom-in;" />
+                 <button type="button" id="btn-modal-fullscreen" class="modal-fs-trigger" title="Fullscreen & Zoom" aria-label="Fullscreen">
+                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+                 </button>`
           }
         </div>
+        ${
+          !isVid && state.previewFullscreen
+            ? `
+          <div class="fs-lightbox" id="fs-lightbox">
+            <div class="fs-toolbar">
+              <div class="fs-toolbar-group">
+                <button type="button" id="btn-fs-zoom-out" aria-label="Zoom out">−</button>
+                <button type="button" id="btn-fs-zoom-fit" class="active">Fit</button>
+                <button type="button" id="btn-fs-zoom-in" aria-label="Zoom in">+</button>
+                <button type="button" id="btn-fs-zoom-width" title="Fit width for tall manga pages">Width</button>
+              </div>
+              <div class="fs-toolbar-group">
+                <button type="button" id="btn-fs-close" class="fs-close-btn" aria-label="Close">×</button>
+              </div>
+            </div>
+            <div class="fs-scroll-stage" id="fs-scroll-stage">
+              <div class="fs-img-wrap" id="fs-img-wrap">
+                <img class="fs-img" id="fs-img" src="${esc(post.file_url || post.sample_url)}" alt="Post #${post.id}" draggable="false" />
+              </div>
+            </div>
+          </div>
+        `
+            : ""
+        }
 
         <div class="muted" style="margin-bottom:6px;">${esc(tr("click_tag_hint"))}</div>
         <div class="tag-chips">
@@ -4678,6 +4798,898 @@ function wirePreviewModal(post: R34Post) {
       if (tag) searchTagInPosts(tag);
     });
   });
+
+  // Open mobile fullscreen zoomable lightbox on image/GIF tap or button click
+  const openFs = () => {
+    if (isVideoUrl(post.file_url)) return;
+    state.previewFullscreen = true;
+    render();
+  };
+  document.getElementById("btn-modal-fullscreen")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openFs();
+  });
+  document.getElementById("modal-img")?.addEventListener("click", () => {
+    openFs();
+  });
+
+  if (state.previewFullscreen && !isVideoUrl(post.file_url)) {
+    wireMobileFullscreenLightbox();
+  }
+}
+
+function wireMobileFullscreenLightbox() {
+  const stage = document.getElementById("fs-scroll-stage");
+  const img = document.getElementById("fs-img") as HTMLImageElement | null;
+  const btnOut = document.getElementById("btn-fs-zoom-out");
+  const btnFit = document.getElementById("btn-fs-zoom-fit");
+  const btnIn = document.getElementById("btn-fs-zoom-in");
+  const btnWidth = document.getElementById("btn-fs-zoom-width");
+  const btnClose = document.getElementById("btn-fs-close");
+  if (!stage || !img) return;
+
+  let mode: "fit" | "width" | "custom" = "fit";
+  let scale = 1; // 1 = fit scale
+
+  const getFitSize = () => {
+    const nw = img.naturalWidth || window.innerWidth;
+    const nh = img.naturalHeight || window.innerHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const ratio = Math.min(vw / nw, vh / nh);
+    return { fitW: Math.max(1, nw * ratio), fitH: Math.max(1, nh * ratio), nw, nh, vw, vh };
+  };
+
+  const applyZoom = (
+    newMode: "fit" | "width" | "custom",
+    newScale: number,
+    anchorClientX?: number,
+    anchorClientY?: number
+  ) => {
+    const { fitW, fitH, nw, nh, vw, vh } = getFitSize();
+    const prevW = img.getBoundingClientRect().width || fitW;
+    const prevH = img.getBoundingClientRect().height || fitH;
+    const prevScrollL = stage.scrollLeft;
+    const prevScrollT = stage.scrollTop;
+
+    mode = newMode;
+    if (mode === "fit") {
+      scale = 1;
+      stage.classList.remove("zoomed");
+      img.style.width = "";
+      img.style.height = "";
+      stage.scrollLeft = 0;
+      stage.scrollTop = 0;
+    } else if (mode === "width") {
+      const targetW = vw;
+      const targetH = Math.round((nh / nw) * targetW);
+      scale = Math.max(1, targetW / fitW);
+      stage.classList.add("zoomed");
+      img.style.width = `${targetW}px`;
+      img.style.height = `${targetH}px`;
+      stage.scrollLeft = 0;
+      stage.scrollTop = 0;
+    } else {
+      scale = Math.max(1, Math.min(6, newScale));
+      if (scale <= 1.02) {
+        applyZoom("fit", 1);
+        return;
+      }
+      const targetW = Math.round(fitW * scale);
+      const targetH = Math.round(fitH * scale);
+      stage.classList.add("zoomed");
+      img.style.width = `${targetW}px`;
+      img.style.height = `${targetH}px`;
+
+      const ax = anchorClientX ?? vw / 2;
+      const ay = anchorClientY ?? vh / 2;
+      const relX = (prevScrollL + ax) / Math.max(1, prevW);
+      const relY = (prevScrollT + ay) / Math.max(1, prevH);
+      stage.scrollLeft = Math.max(0, Math.round(relX * targetW - ax));
+      stage.scrollTop = Math.max(0, Math.round(relY * targetH - ay));
+    }
+
+    if (btnFit) {
+      btnFit.textContent = mode === "fit" ? "Fit" : `${Math.round(scale * 100)}%`;
+      btnFit.classList.toggle("active", mode === "fit");
+    }
+    if (btnWidth) {
+      btnWidth.classList.toggle("active", mode === "width");
+    }
+  };
+
+  btnClose?.addEventListener("click", () => {
+    state.previewFullscreen = false;
+    render();
+  });
+  btnFit?.addEventListener("click", () => applyZoom("fit", 1));
+  btnWidth?.addEventListener("click", () => applyZoom("width", 1));
+  btnIn?.addEventListener("click", () => applyZoom("custom", scale * 1.35));
+  btnOut?.addEventListener("click", () => applyZoom("custom", scale / 1.35));
+
+  // Auto-select Width mode if it's a very tall manga panel (height > 2.2 * width)
+  const autoCheckManga = () => {
+    if (img.naturalWidth > 0 && img.naturalHeight > img.naturalWidth * 2.2) {
+      applyZoom("width", 1);
+    }
+  };
+  if (img.complete && img.naturalWidth > 0) {
+    autoCheckManga();
+  } else {
+    img.addEventListener("load", autoCheckManga, { once: true });
+  }
+
+  // Pinch-to-zoom (2 fingers) + double-tap zoom
+  let pinchStartDist = 0;
+  let pinchStartScale = 1;
+  let lastTapTime = 0;
+
+  const touchDist = (t1: Touch, t2: Touch) =>
+    Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  stage.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length === 2) {
+        pinchStartDist = touchDist(e.touches[0], e.touches[1]);
+        pinchStartScale = scale;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (now - lastTapTime < 280) {
+          e.preventDefault();
+          const t = e.touches[0];
+          if (mode === "fit") {
+            const isTall = img.naturalHeight > img.naturalWidth * 1.5;
+            if (isTall) {
+              applyZoom("width", 1);
+            } else {
+              applyZoom("custom", 2.4, t.clientX, t.clientY);
+            }
+          } else {
+            applyZoom("fit", 1);
+          }
+          lastTapTime = 0;
+        } else {
+          lastTapTime = now;
+        }
+      }
+    },
+    { passive: false }
+  );
+
+  stage.addEventListener(
+    "touchmove",
+    (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const dist = touchDist(e.touches[0], e.touches[1]);
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        applyZoom("custom", pinchStartScale * (dist / pinchStartDist), midX, midY);
+      }
+    },
+    { passive: false }
+  );
+
+  stage.addEventListener(
+    "touchend",
+    (e) => {
+      if (e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+    },
+    { passive: true }
+  );
+}
+
+// ===== Watermark Generator (Desktop Only) =====
+const WM_POSITIONS: { id: WatermarkPosition; icon: string; label: string }[] = [
+  { id: "top-left", icon: "↖", label: "Top Left" },
+  { id: "top-center", icon: "↑", label: "Top Center" },
+  { id: "top-right", icon: "↗", label: "Top Right" },
+  { id: "middle-left", icon: "←", label: "Middle Left" },
+  { id: "center", icon: "●", label: "Center" },
+  { id: "middle-right", icon: "→", label: "Middle Right" },
+  { id: "bottom-left", icon: "↙", label: "Bottom Left" },
+  { id: "bottom-center", icon: "↓", label: "Bottom Center" },
+  { id: "bottom-right", icon: "↘", label: "Bottom Right" },
+];
+
+const WM_COLOR_SWATCHES = ["#ffffff", "#000000", "#a78bfa", "#fbbf24", "#f43f5e"];
+
+let wmCachedSampleUrl: string | null = null;
+let wmCachedSampleImg: HTMLImageElement | null = null;
+let wmCachedLogoUrl: string | null = null;
+let wmCachedLogoImg: HTMLImageElement | null = null;
+
+function renderTextOverlayCanvas(
+  text: string,
+  color: string,
+  withShadow: boolean
+): HTMLCanvasElement | null {
+  const clean = text.trim();
+  if (!clean) return null;
+  const fontSize = 140;
+  const font = `700 ${fontSize}px "Segoe UI", "Inter", system-ui, -apple-system, sans-serif`;
+  const pad = withShadow ? 28 : 12;
+
+  const measureCanvas = document.createElement("canvas");
+  const mctx = measureCanvas.getContext("2d");
+  if (!mctx) return null;
+  mctx.font = font;
+  const metrics = mctx.measureText(clean);
+  const ascent = Math.ceil(metrics.actualBoundingBoxAscent || fontSize * 0.82);
+  const descent = Math.ceil(metrics.actualBoundingBoxDescent || fontSize * 0.22);
+  const textW = Math.ceil(metrics.width);
+  const textH = ascent + descent;
+  if (textW <= 0 || textH <= 0) return null;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = textW + pad * 2;
+  canvas.height = textH + pad * 2;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.font = font;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  if (withShadow) {
+    ctx.shadowColor = color.toLowerCase() === "#000000" ? "rgba(255,255,255,0.65)" : "rgba(0,0,0,0.78)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 4;
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(clean, pad, pad + ascent);
+  return canvas;
+}
+
+function getWatermarkOverlaySource(): HTMLCanvasElement | HTMLImageElement | null {
+  if (state.wmType === "logo") {
+    return wmCachedLogoImg && wmCachedLogoImg.complete && wmCachedLogoImg.naturalWidth > 0
+      ? wmCachedLogoImg
+      : null;
+  }
+  return renderTextOverlayCanvas(state.wmText, state.wmTextColor, state.wmTextShadow);
+}
+
+function drawWatermarkPreviewCanvas() {
+  const canvas = document.getElementById("wm-preview-canvas") as HTMLCanvasElement | null;
+  if (!canvas || !wmCachedSampleImg || !wmCachedSampleImg.complete || !wmCachedSampleImg.naturalWidth) {
+    return;
+  }
+  const bw = wmCachedSampleImg.naturalWidth;
+  const bh = wmCachedSampleImg.naturalHeight;
+  if (canvas.width !== bw || canvas.height !== bh) {
+    canvas.width = bw;
+    canvas.height = bh;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  ctx.clearRect(0, 0, bw, bh);
+  ctx.drawImage(wmCachedSampleImg, 0, 0, bw, bh);
+
+  const overlay = getWatermarkOverlaySource();
+  if (!overlay) return;
+
+  const ovW = overlay instanceof HTMLImageElement ? overlay.naturalWidth : overlay.width;
+  const ovH = overlay instanceof HTMLImageElement ? overlay.naturalHeight : overlay.height;
+  if (ovW <= 0 || ovH <= 0) return;
+
+  const scaleRatio = Math.max(5, Math.min(85, state.wmScale)) / 100;
+  const marginRatio = Math.max(0, Math.min(20, state.wmMargin)) / 100;
+  const opacity = Math.max(5, Math.min(100, state.wmOpacity)) / 100;
+
+  let targetW = Math.max(8, Math.round(bw * scaleRatio));
+  const aspect = ovH / ovW;
+  let targetH = Math.max(4, Math.round(targetW * aspect));
+  const maxH = bh * 0.8;
+  if (targetH > maxH) {
+    targetH = Math.max(4, Math.round(maxH));
+    targetW = Math.max(8, Math.round(targetH / aspect));
+  }
+
+  const marginPx = Math.round(Math.min(bw, bh) * marginRatio);
+  const maxX = Math.max(0, bw - targetW);
+  const maxY = Math.max(0, bh - targetH);
+  const mX = Math.min(marginPx, maxX);
+  const mY = Math.min(marginPx, maxY);
+
+  let ox = maxX - mX;
+  if (state.wmPosition.endsWith("left")) ox = mX;
+  else if (state.wmPosition.endsWith("center") || state.wmPosition === "center") ox = Math.floor(maxX / 2);
+
+  let oy = maxY - mY;
+  if (state.wmPosition.startsWith("top")) oy = mY;
+  else if (state.wmPosition.startsWith("middle") || state.wmPosition === "center") oy = Math.floor(maxY / 2);
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.drawImage(overlay, ox, oy, targetW, targetH);
+  ctx.restore();
+}
+
+function ensureWatermarkImagesLoaded() {
+  const sampleUrl = state.wmSource?.sample_data_url || null;
+  if (sampleUrl && sampleUrl !== wmCachedSampleUrl) {
+    wmCachedSampleUrl = sampleUrl;
+    const img = new Image();
+    img.onload = () => {
+      wmCachedSampleImg = img;
+      drawWatermarkPreviewCanvas();
+    };
+    img.src = sampleUrl;
+  } else if (!sampleUrl) {
+    wmCachedSampleUrl = null;
+    wmCachedSampleImg = null;
+  }
+
+  const logoUrl = state.wmLogoDataUrl;
+  if (logoUrl && logoUrl !== wmCachedLogoUrl) {
+    wmCachedLogoUrl = logoUrl;
+    const img = new Image();
+    img.onload = () => {
+      wmCachedLogoImg = img;
+      drawWatermarkPreviewCanvas();
+    };
+    img.src = logoUrl;
+  } else if (!logoUrl) {
+    wmCachedLogoUrl = null;
+    wmCachedLogoImg = null;
+  }
+
+  drawWatermarkPreviewCanvas();
+}
+
+async function selectWatermarkSource(isFolder: boolean) {
+  state.wmError = "";
+  state.wmResult = null;
+  state.wmStepDoneCount = 0;
+  state.wmStepNotice = "";
+  try {
+    const picked = await invoke<string | null>(
+      isFolder ? "pick_watermark_folder" : "pick_watermark_file"
+    );
+    if (!picked) return;
+    state.wmLoadingSource = true;
+    render();
+    const info = await invoke<WatermarkSourceInfo>("inspect_watermark_source", {
+      path: picked,
+      isFolder,
+      index: 0,
+    });
+    state.wmSource = info;
+    state.wmOutputDir = info.default_output_dir;
+  } catch (err) {
+    state.wmError = String(err);
+  } finally {
+    state.wmLoadingSource = false;
+    render();
+  }
+}
+
+async function stepWatermarkFolder(newIndex: number) {
+  const src = state.wmSource;
+  if (!src || !src.is_folder || state.wmLoadingSource || state.wmRunning) return;
+  const clamped = Math.max(0, Math.min(src.total_images - 1, newIndex));
+  if (clamped === src.sample_index) return;
+  state.wmError = "";
+  state.wmLoadingSource = true;
+  render();
+  try {
+    const info = await invoke<WatermarkSourceInfo>("inspect_watermark_source", {
+      path: src.path,
+      isFolder: true,
+      index: clamped,
+    });
+    state.wmSource = info;
+  } catch (err) {
+    state.wmError = String(err);
+  } finally {
+    state.wmLoadingSource = false;
+    render();
+  }
+}
+
+function getWatermarkOverlayBase64(): string | null {
+  if (state.wmType === "logo") {
+    if (!state.wmLogoDataUrl) {
+      state.wmError = tr("wm_logo_none");
+      render();
+      return null;
+    }
+    return state.wmLogoDataUrl;
+  }
+  const textCanvas = renderTextOverlayCanvas(state.wmText, state.wmTextColor, state.wmTextShadow);
+  if (!textCanvas) {
+    state.wmError = tr("wm_text_placeholder");
+    render();
+    return null;
+  }
+  return textCanvas.toDataURL("image/png");
+}
+
+async function runWatermarkCurrentAndNext() {
+  const src = state.wmSource;
+  if (!src || state.wmRunning) return;
+  state.wmError = "";
+  const overlayBase64 = getWatermarkOverlayBase64();
+  if (!overlayBase64) return;
+
+  state.wmRunning = true;
+  state.wmProgress = {
+    done: 0,
+    total: 1,
+    current_file: src.sample_name,
+    failed: 0,
+  };
+  render();
+
+  try {
+    const result = await invoke<WatermarkResult>("apply_watermark_batch", {
+      req: {
+        source_path: src.sample_path,
+        is_folder: false,
+        output_dir: state.wmOutputDir.trim() || src.default_output_dir,
+        overlay_png_base64: overlayBase64,
+        opacity: state.wmOpacity / 100,
+        scale_percent: state.wmScale,
+        position: state.wmPosition,
+        margin_percent: state.wmMargin,
+      },
+    });
+    state.wmResult = result;
+    state.wmStepDoneCount += result.processed;
+    state.wmStepNotice = tr("wm_saved_one_notice", {
+      name: src.sample_name,
+      done: state.wmStepDoneCount,
+    });
+
+    // Automatically advance to the next image in the folder if there is one
+    if (src.is_folder && src.sample_index + 1 < src.total_images) {
+      const nextInfo = await invoke<WatermarkSourceInfo>("inspect_watermark_source", {
+        path: src.path,
+        isFolder: true,
+        index: src.sample_index + 1,
+      });
+      state.wmSource = nextInfo;
+    }
+  } catch (err) {
+    state.wmError = String(err);
+  } finally {
+    state.wmRunning = false;
+    render();
+  }
+}
+
+async function runWatermarkBatch() {
+  if (!state.wmSource || state.wmRunning) return;
+  state.wmError = "";
+  state.wmResult = null;
+  state.wmStepNotice = "";
+
+  const overlayBase64 = getWatermarkOverlayBase64();
+  if (!overlayBase64) return;
+
+  state.wmRunning = true;
+  state.wmProgress = {
+    done: 0,
+    total: state.wmSource.total_images,
+    current_file: "",
+    failed: 0,
+  };
+  render();
+
+  try {
+    const result = await invoke<WatermarkResult>("apply_watermark_batch", {
+      req: {
+        source_path: state.wmSource.path,
+        is_folder: state.wmSource.is_folder,
+        output_dir: state.wmOutputDir.trim(),
+        overlay_png_base64: overlayBase64,
+        opacity: state.wmOpacity / 100,
+        scale_percent: state.wmScale,
+        position: state.wmPosition,
+        margin_percent: state.wmMargin,
+      },
+    });
+    state.wmResult = result;
+  } catch (err) {
+    state.wmError = String(err);
+  } finally {
+    state.wmRunning = false;
+    render();
+  }
+}
+
+function renderWatermarkSection(container: HTMLElement) {
+  const src = state.wmSource;
+  const hasWatermark =
+    state.wmType === "logo" ? Boolean(state.wmLogoDataUrl) : state.wmText.trim().length > 0;
+  const canApply = Boolean(src) && hasWatermark && !state.wmRunning;
+
+  const sourceSummary = src
+    ? src.is_folder
+      ? tr("wm_source_folder_info", {
+          count: src.total_images,
+          name: src.sample_name,
+          w: src.sample_width,
+          h: src.sample_height,
+        })
+      : tr("wm_source_file_info", {
+          name: src.sample_name,
+          w: src.sample_width,
+          h: src.sample_height,
+        })
+    : "";
+
+  container.innerHTML = `
+    <div class="section-header">
+      <div>
+        <h1>${esc(tr("wm_title"))}</h1>
+        <p class="muted">${esc(tr("wm_subtitle"))}</p>
+      </div>
+    </div>
+
+    ${state.wmError ? `<div class="alert error">${esc(state.wmError)}</div>` : ""}
+
+    <div class="wm-layout">
+      <div class="wm-card">
+        <div class="wm-source-bar">
+          <button type="button" id="btn-wm-pick-image" class="${src && !src.is_folder ? "primary" : ""}" ${state.wmRunning ? "disabled" : ""}>
+            ${esc(tr("wm_pick_image"))}
+          </button>
+          <button type="button" id="btn-wm-pick-folder" class="${src && src.is_folder ? "primary" : ""}" ${state.wmRunning ? "disabled" : ""}>
+            ${esc(tr("wm_pick_folder"))}
+          </button>
+          ${
+            src && src.is_folder && src.total_images > 1
+              ? `
+            <div class="wm-folder-nav">
+              <button type="button" id="btn-wm-prev-img" ${src.sample_index <= 0 || state.wmLoadingSource || state.wmRunning ? "disabled" : ""} title="Previous image">←</button>
+              <span class="wm-folder-counter">${src.sample_index + 1} / ${src.total_images}</span>
+              <button type="button" id="btn-wm-next-img" ${src.sample_index >= src.total_images - 1 || state.wmLoadingSource || state.wmRunning ? "disabled" : ""} title="Next image">→</button>
+            </div>
+          `
+              : ""
+          }
+        </div>
+
+        ${
+          src
+            ? `<div class="wm-source-meta"><strong>${esc(sourceSummary)}</strong><br/>${esc(src.path)}</div>`
+            : ""
+        }
+
+        <div class="wm-preview-stage">
+          ${
+            state.wmLoadingSource
+              ? `<div class="wm-empty-preview">Loading...</div>`
+              : src
+                ? `<canvas id="wm-preview-canvas" class="wm-preview-canvas"></canvas>`
+                : `<div class="wm-empty-preview">${esc(tr("wm_no_source"))}</div>`
+          }
+        </div>
+      </div>
+
+      <div class="wm-card">
+        <div class="wm-field">
+          <div class="wm-field-header"><span>${esc(tr("wm_type_label"))}</span></div>
+          <div class="wm-seg-toggle">
+            <button type="button" id="btn-wm-type-text" class="${state.wmType === "text" ? "active" : ""}">
+              ${esc(tr("wm_type_text"))}
+            </button>
+            <button type="button" id="btn-wm-type-logo" class="${state.wmType === "logo" ? "active" : ""}">
+              ${esc(tr("wm_type_logo"))}
+            </button>
+          </div>
+        </div>
+
+        ${
+          state.wmType === "text"
+            ? `
+          <div class="wm-field">
+            <input
+              id="wm-text-input"
+              type="text"
+              value="${esc(state.wmText)}"
+              placeholder="${esc(tr("wm_text_placeholder"))}"
+              autocomplete="off"
+            />
+          </div>
+          <div class="wm-field">
+            <div class="wm-field-header"><span>${esc(tr("wm_text_color"))}</span></div>
+            <div class="wm-color-row">
+              ${WM_COLOR_SWATCHES.map(
+                (hex) => `
+                <button
+                  type="button"
+                  class="wm-color-swatch ${state.wmTextColor.toLowerCase() === hex ? "active" : ""}"
+                  style="background:${hex};"
+                  data-wm-color="${hex}"
+                  title="${hex}"
+                ></button>
+              `
+              ).join("")}
+              <input id="wm-color-picker" class="wm-color-input" type="color" value="${esc(state.wmTextColor)}" />
+            </div>
+            <label class="wm-checkbox-row">
+              <input id="wm-shadow-check" type="checkbox" ${state.wmTextShadow ? "checked" : ""} />
+              <span>${esc(tr("wm_text_shadow"))}</span>
+            </label>
+          </div>
+        `
+            : `
+          <div class="wm-field">
+            <input id="wm-logo-file" type="file" accept="image/png,image/webp,image/jpeg" style="display:none;" />
+            <button type="button" id="btn-wm-choose-logo">${esc(tr("wm_logo_pick"))}</button>
+            ${
+              state.wmLogoDataUrl
+                ? `
+              <div class="wm-logo-preview-row">
+                <img class="wm-logo-thumb" src="${state.wmLogoDataUrl}" alt="Logo" />
+                <div class="muted" style="font-size:12px; overflow:hidden; text-overflow:ellipsis;">${esc(state.wmLogoName)}</div>
+              </div>
+            `
+                : `<div class="muted" style="font-size:12px;">${esc(tr("wm_logo_none"))}</div>`
+            }
+          </div>
+        `
+        }
+
+        <div class="wm-field">
+          <div class="wm-field-header"><span>${esc(tr("wm_position_label"))}</span></div>
+          <div class="wm-pos-grid">
+            ${WM_POSITIONS.map(
+              (p) => `
+              <button
+                type="button"
+                class="wm-pos-btn ${state.wmPosition === p.id ? "active" : ""}"
+                data-wm-pos="${p.id}"
+                title="${p.label}"
+              >${p.icon}</button>
+            `
+            ).join("")}
+          </div>
+        </div>
+
+        <div class="wm-field">
+          <div class="wm-field-header">
+            <span>${esc(tr("wm_opacity_label"))}</span>
+            <strong id="wm-opacity-val">${state.wmOpacity}%</strong>
+          </div>
+          <input id="wm-opacity-range" type="range" min="5" max="100" step="1" value="${state.wmOpacity}" />
+        </div>
+
+        <div class="wm-field">
+          <div class="wm-field-header">
+            <span>${esc(tr("wm_size_label"))}</span>
+            <strong id="wm-scale-val">${state.wmScale}%</strong>
+          </div>
+          <input id="wm-scale-range" type="range" min="5" max="80" step="1" value="${state.wmScale}" />
+        </div>
+
+        <div class="wm-field">
+          <div class="wm-field-header">
+            <span>${esc(tr("wm_margin_label"))}</span>
+            <strong id="wm-margin-val">${state.wmMargin}%</strong>
+          </div>
+          <input id="wm-margin-range" type="range" min="0" max="15" step="1" value="${state.wmMargin}" />
+        </div>
+
+        <div class="wm-field">
+          <div class="wm-field-header"><span>${esc(tr("wm_output_label"))}</span></div>
+          <div class="wm-output-row">
+            <input id="wm-output-input" type="text" value="${esc(state.wmOutputDir)}" readonly />
+            <button type="button" id="btn-wm-change-output" ${state.wmRunning ? "disabled" : ""}>
+              ${esc(tr("wm_change_output"))}
+            </button>
+          </div>
+        </div>
+
+        ${
+          state.wmRunning && state.wmProgress
+            ? `
+          <div class="wm-progress-wrap">
+            <div class="muted" id="wm-progress-label" style="font-size:12px;">
+              ${esc(tr("wm_applying", { done: state.wmProgress.done, total: state.wmProgress.total }))}
+            </div>
+            <div class="wm-progress-bar">
+              <div
+                id="wm-progress-fill"
+                class="wm-progress-fill"
+                style="width:${state.wmProgress.total > 0 ? ((state.wmProgress.done / state.wmProgress.total) * 100).toFixed(1) : 0}%;"
+              ></div>
+            </div>
+          </div>
+        `
+            : ""
+        }
+
+        ${
+          state.wmResult
+            ? `
+          <div class="alert info" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <span>${esc(
+              state.wmStepNotice
+                ? state.wmStepNotice
+                : tr("wm_done_notice", {
+                    processed: state.wmResult.processed,
+                    sec: (state.wmResult.elapsed_ms / 1000).toFixed(1),
+                    failed: state.wmResult.failed > 0 ? ` (${state.wmResult.failed} failed)` : "",
+                  })
+            )}</span>
+            <button type="button" id="btn-wm-open-output" class="primary">${esc(tr("wm_open_output"))}</button>
+          </div>
+        `
+            : ""
+        }
+
+        <div class="wm-action-row">
+          ${
+            src && src.is_folder && src.total_images > 1
+              ? `
+            <button type="button" id="btn-wm-apply-one" class="primary" ${canApply ? "" : "disabled"}>
+              ${
+                src.sample_index + 1 < src.total_images
+                  ? esc(tr("wm_apply_one_next", { cur: src.sample_index + 1, total: src.total_images }))
+                  : esc(tr("wm_apply_one_last", { cur: src.sample_index + 1, total: src.total_images }))
+              }
+            </button>
+          `
+              : ""
+          }
+          <button type="button" id="btn-wm-apply" class="${src && src.is_folder && src.total_images > 1 ? "" : "primary"}" ${canApply ? "" : "disabled"}>
+            ${
+              state.wmRunning && state.wmProgress
+                ? esc(tr("wm_applying", { done: state.wmProgress.done, total: state.wmProgress.total }))
+                : esc(tr("wm_apply_btn", { count: src ? src.total_images : 0 }))
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("btn-wm-pick-image")?.addEventListener("click", () => {
+    void selectWatermarkSource(false);
+  });
+  document.getElementById("btn-wm-pick-folder")?.addEventListener("click", () => {
+    void selectWatermarkSource(true);
+  });
+  document.getElementById("btn-wm-prev-img")?.addEventListener("click", () => {
+    if (state.wmSource) void stepWatermarkFolder(state.wmSource.sample_index - 1);
+  });
+  document.getElementById("btn-wm-next-img")?.addEventListener("click", () => {
+    if (state.wmSource) void stepWatermarkFolder(state.wmSource.sample_index + 1);
+  });
+
+  document.getElementById("btn-wm-type-text")?.addEventListener("click", () => {
+    state.wmType = "text";
+    render();
+  });
+  document.getElementById("btn-wm-type-logo")?.addEventListener("click", () => {
+    state.wmType = "logo";
+    render();
+  });
+
+  const textInput = document.getElementById("wm-text-input") as HTMLInputElement | null;
+  textInput?.addEventListener("input", () => {
+    state.wmText = textInput.value;
+    const applyBtn = document.getElementById("btn-wm-apply") as HTMLButtonElement | null;
+    const applyOneBtn = document.getElementById("btn-wm-apply-one") as HTMLButtonElement | null;
+    const disabled = !state.wmSource || !state.wmText.trim() || state.wmRunning;
+    if (applyBtn) applyBtn.disabled = disabled;
+    if (applyOneBtn) applyOneBtn.disabled = disabled;
+    drawWatermarkPreviewCanvas();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-wm-color]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.wmTextColor = btn.dataset.wmColor || "#ffffff";
+      const picker = document.getElementById("wm-color-picker") as HTMLInputElement | null;
+      if (picker) picker.value = state.wmTextColor;
+      document.querySelectorAll<HTMLButtonElement>("[data-wm-color]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.wmColor === state.wmTextColor);
+      });
+      drawWatermarkPreviewCanvas();
+    });
+  });
+
+  const colorPicker = document.getElementById("wm-color-picker") as HTMLInputElement | null;
+  colorPicker?.addEventListener("input", () => {
+    state.wmTextColor = colorPicker.value;
+    document.querySelectorAll<HTMLButtonElement>("[data-wm-color]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.wmColor?.toLowerCase() === state.wmTextColor.toLowerCase());
+    });
+    drawWatermarkPreviewCanvas();
+  });
+
+  const shadowCheck = document.getElementById("wm-shadow-check") as HTMLInputElement | null;
+  shadowCheck?.addEventListener("change", () => {
+    state.wmTextShadow = shadowCheck.checked;
+    drawWatermarkPreviewCanvas();
+  });
+
+  const logoInput = document.getElementById("wm-logo-file") as HTMLInputElement | null;
+  document.getElementById("btn-wm-choose-logo")?.addEventListener("click", () => {
+    logoInput?.click();
+  });
+  logoInput?.addEventListener("change", () => {
+    const file = logoInput.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      state.wmLogoDataUrl = String(reader.result || "");
+      state.wmLogoName = file.name;
+      render();
+    };
+    reader.readAsDataURL(file);
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-wm-pos]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.wmPosition = btn.dataset.wmPos as WatermarkPosition;
+      document.querySelectorAll<HTMLButtonElement>("[data-wm-pos]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.wmPos === state.wmPosition);
+      });
+      drawWatermarkPreviewCanvas();
+    });
+  });
+
+  const opacityRange = document.getElementById("wm-opacity-range") as HTMLInputElement | null;
+  opacityRange?.addEventListener("input", () => {
+    state.wmOpacity = Number(opacityRange.value);
+    const lbl = document.getElementById("wm-opacity-val");
+    if (lbl) lbl.textContent = `${state.wmOpacity}%`;
+    drawWatermarkPreviewCanvas();
+  });
+
+  const scaleRange = document.getElementById("wm-scale-range") as HTMLInputElement | null;
+  scaleRange?.addEventListener("input", () => {
+    state.wmScale = Number(scaleRange.value);
+    const lbl = document.getElementById("wm-scale-val");
+    if (lbl) lbl.textContent = `${state.wmScale}%`;
+    drawWatermarkPreviewCanvas();
+  });
+
+  const marginRange = document.getElementById("wm-margin-range") as HTMLInputElement | null;
+  marginRange?.addEventListener("input", () => {
+    state.wmMargin = Number(marginRange.value);
+    const lbl = document.getElementById("wm-margin-val");
+    if (lbl) lbl.textContent = `${state.wmMargin}%`;
+    drawWatermarkPreviewCanvas();
+  });
+
+  document.getElementById("btn-wm-change-output")?.addEventListener("click", async () => {
+    try {
+      const picked = await invoke<string | null>("pick_watermark_folder");
+      if (picked) {
+        state.wmOutputDir = picked;
+        const inp = document.getElementById("wm-output-input") as HTMLInputElement | null;
+        if (inp) inp.value = picked;
+      }
+    } catch {
+      // ignore
+    }
+  });
+
+  document.getElementById("btn-wm-apply-one")?.addEventListener("click", () => {
+    void runWatermarkCurrentAndNext();
+  });
+
+  document.getElementById("btn-wm-apply")?.addEventListener("click", () => {
+    void runWatermarkBatch();
+  });
+
+  document.getElementById("btn-wm-open-output")?.addEventListener("click", () => {
+    if (state.wmResult?.output_dir) {
+      void invoke("open_custom_folder", { path: state.wmResult.output_dir });
+    }
+  });
+
+  ensureWatermarkImagesLoaded();
 }
 
 init();

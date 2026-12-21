@@ -2,11 +2,12 @@ mod models;
 mod r34_client;
 mod storage;
 mod tagger;
+mod watermark;
 
 use models::{
     AccountProfile, AuthStatus, CollectionDownloadProgress, Credentials, LocalSettings,
     PostCollection, R34Post, TagSuggestion, TaggerPrediction, UpdateInfo, ViewerPayload,
-    Wd14ModelInfo,
+    WatermarkRequest, WatermarkResult, WatermarkSourceInfo, Wd14ModelInfo,
 };
 use r34_client::R34Client;
 use std::path::PathBuf;
@@ -761,6 +762,51 @@ async fn run_wd14_tagger(
     .map_err(|e| format!("Erreur thread inférence WD14: {e}"))?
 }
 
+#[tauri::command]
+async fn pick_watermark_file() -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(watermark::pick_image_file)
+        .await
+        .map_err(|e| format!("Erreur sélection fichier: {e}"))
+}
+
+#[tauri::command]
+async fn pick_watermark_folder() -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(watermark::pick_folder)
+        .await
+        .map_err(|e| format!("Erreur sélection dossier: {e}"))
+}
+
+#[tauri::command]
+async fn inspect_watermark_source(
+    path: String,
+    is_folder: bool,
+    index: Option<usize>,
+) -> Result<WatermarkSourceInfo, String> {
+    let idx = index.unwrap_or(0);
+    tokio::task::spawn_blocking(move || watermark::inspect_source(&path, is_folder, idx))
+        .await
+        .map_err(|e| format!("Erreur inspection source: {e}"))?
+}
+
+#[tauri::command]
+async fn apply_watermark_batch(
+    app: AppHandle,
+    req: WatermarkRequest,
+) -> Result<WatermarkResult, String> {
+    tokio::task::spawn_blocking(move || watermark::apply_batch(&app, req))
+        .await
+        .map_err(|e| format!("Erreur traitement watermark: {e}"))?
+}
+
+#[tauri::command]
+fn open_custom_folder(path: String) -> Result<(), String> {
+    let p = PathBuf::from(path.trim());
+    if p.as_os_str().is_empty() {
+        return Err("Chemin de dossier vide.".into());
+    }
+    open_folder_in_explorer(&p)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -834,6 +880,11 @@ pub fn run() {
             list_wd14_models,
             download_wd14_model,
             run_wd14_tagger,
+            pick_watermark_file,
+            pick_watermark_folder,
+            inspect_watermark_source,
+            apply_watermark_batch,
+            open_custom_folder,
         ])
         .run(tauri::generate_context!())
         .expect("Erreur au lancement de R34 Desktop");

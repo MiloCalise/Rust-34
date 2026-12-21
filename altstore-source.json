@@ -17,10 +17,10 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.1.9",
+          "version": "0.1.10",
           "date": "2026-12-21",
-          "localizedDescription": "Improved mobile post modal layout (separated Close × and Download buttons to prevent misclicks) and in-app Android back gesture navigation that never exits the app.",
-          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.9/Rust-34_v0.1.9_ios_unsigned.ipa",
+          "localizedDescription": "Mobile fullscreen zoom & scroll viewer for images/GIFs (with pinch-to-zoom and Fit Width manga mode), native Android HTML5 video fullscreen fix, and Desktop Watermark Generator with batch & step-by-step Apply & Next mode.",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.10/Rust-34_v0.1.10_ios_unsigned.ipa",
           "size": 12000000,
           "minOSVersion": "15.0"
         }

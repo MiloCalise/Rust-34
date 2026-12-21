@@ -52,23 +52,62 @@ jobs:
           npx tauri android init --ci
           npx tauri icon public/rust34-logo.png
 
-          # Intercept Android back gesture / back button so it navigates in-app and never quits
+          # Patch MainActivity.kt:
+          # 1) Intercept Android back gesture / back button so it navigates in-app and never quits
+          # 2) Implement WebChromeClient.onShowCustomView / onHideCustomView so HTML5 <video> fullscreen works on Android
           MAIN_ACT=$(find src-tauri/gen/android/app/src/main/java -name MainActivity.kt | head -n 1)
-          echo "Patching $MAIN_ACT for in-app Android back gesture..."
+          echo "Patching $MAIN_ACT for in-app Android back gesture + native HTML5 video fullscreen..."
           PKG_LINE=$(grep -m 1 '^package ' "$MAIN_ACT")
           cat <<EOF > "$MAIN_ACT"
           $PKG_LINE
 
+          import android.content.pm.ActivityInfo
+          import android.graphics.Color
+          import android.net.Uri
+          import android.os.Build
           import android.os.Bundle
+          import android.view.View
+          import android.view.ViewGroup
+          import android.webkit.ConsoleMessage
+          import android.webkit.GeolocationPermissions
+          import android.webkit.JsPromptResult
+          import android.webkit.JsResult
+          import android.webkit.PermissionRequest
+          import android.webkit.ValueCallback
+          import android.webkit.WebChromeClient
           import android.webkit.WebView
+          import android.widget.FrameLayout
           import androidx.activity.OnBackPressedCallback
           import androidx.activity.enableEdgeToEdge
+          import androidx.core.view.WindowCompat
+          import androidx.core.view.WindowInsetsCompat
+          import androidx.core.view.WindowInsetsControllerCompat
 
           class MainActivity : TauriActivity() {
             private var tauriWebView: WebView? = null
+            private var fullscreenContainer: FrameLayout? = null
+            private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+
+            private fun exitVideoFullscreen() {
+              val container = fullscreenContainer ?: return
+              val decor = window.decorView as? FrameLayout
+              decor?.removeView(container)
+              fullscreenContainer = null
+              val cb = customViewCallback
+              customViewCallback = null
+              cb?.onCustomViewHidden()
+              WindowCompat.getInsetsController(window, window.decorView)?.show(
+                WindowInsetsCompat.Type.systemBars()
+              )
+              requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
 
             private val backCallback = object : OnBackPressedCallback(true) {
               override fun handleOnBackPressed() {
+                if (fullscreenContainer != null) {
+                  exitVideoFullscreen()
+                  return
+                }
                 tauriWebView?.evaluateJavascript(
                   "window.__rust34HandleAndroidBack && window.__rust34HandleAndroidBack();",
                   null
@@ -85,6 +124,102 @@ jobs:
             override fun onWebViewCreate(webView: WebView) {
               super.onWebViewCreate(webView)
               tauriWebView = webView
+
+              val baseClient: WebChromeClient? =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) webView.webChromeClient else null
+
+              webView.webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                  if (view == null) {
+                    callback?.onCustomViewHidden()
+                    return
+                  }
+                  if (fullscreenContainer != null) {
+                    exitVideoFullscreen()
+                  }
+                  customViewCallback = callback
+                  val container = FrameLayout(this@MainActivity).apply {
+                    setBackgroundColor(Color.BLACK)
+                    layoutParams = FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    addView(
+                      view,
+                      FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                      )
+                    )
+                  }
+                  fullscreenContainer = container
+                  (window.decorView as? FrameLayout)?.addView(container)
+                  WindowCompat.getInsetsController(window, window.decorView)?.let { ctrl ->
+                    ctrl.systemBarsBehavior =
+                      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    ctrl.hide(WindowInsetsCompat.Type.systemBars())
+                  }
+                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                }
+
+                override fun onHideCustomView() {
+                  exitVideoFullscreen()
+                }
+
+                override fun onShowFileChooser(
+                  wv: WebView?,
+                  filePathCallback: ValueCallback<Array<Uri>>?,
+                  fileChooserParams: FileChooserParams?
+                ): Boolean {
+                  return baseClient?.onShowFileChooser(wv, filePathCallback, fileChooserParams)
+                    ?: super.onShowFileChooser(wv, filePathCallback, fileChooserParams)
+                }
+
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                  if (baseClient != null) baseClient.onPermissionRequest(request)
+                  else super.onPermissionRequest(request)
+                }
+
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                  baseClient?.onProgressChanged(view, newProgress)
+                  super.onProgressChanged(view, newProgress)
+                }
+
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                  return baseClient?.onConsoleMessage(consoleMessage)
+                    ?: super.onConsoleMessage(consoleMessage)
+                }
+
+                override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                  return baseClient?.onJsAlert(view, url, message, result)
+                    ?: super.onJsAlert(view, url, message, result)
+                }
+
+                override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                  return baseClient?.onJsConfirm(view, url, message, result)
+                    ?: super.onJsConfirm(view, url, message, result)
+                }
+
+                override fun onJsPrompt(
+                  view: WebView?,
+                  url: String?,
+                  message: String?,
+                  defaultValue: String?,
+                  result: JsPromptResult?
+                ): Boolean {
+                  return baseClient?.onJsPrompt(view, url, message, defaultValue, result)
+                    ?: super.onJsPrompt(view, url, message, defaultValue, result)
+                }
+
+                override fun onGeolocationPermissionsShowPrompt(
+                  origin: String?,
+                  callback: GeolocationPermissions.Callback?
+                ) {
+                  if (baseClient != null) baseClient.onGeolocationPermissionsShowPrompt(origin, callback)
+                  else super.onGeolocationPermissionsShowPrompt(origin, callback)
+                }
+              }
+
               backCallback.remove()
               onBackPressedDispatcher.addCallback(this, backCallback)
             }

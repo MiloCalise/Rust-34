@@ -200,12 +200,41 @@ const EN = {
   pin_search: "Pin",
   recent_searches: "Recent",
   pinned_tags: "Pinned",
+  nav_watermark: "Watermark",
+  wm_title: "Watermark Generator",
+  wm_subtitle: "Apply a logo or text watermark to a single image or an entire folder locally (Desktop only)",
+  wm_pick_image: "Single Image",
+  wm_pick_folder: "Folder (Batch)",
+  wm_no_source: "Select an image or a folder to preview your watermark.",
+  wm_source_folder_info: "{count} images found — previewing {name} ({w}×{h})",
+  wm_source_file_info: "1 image — {name} ({w}×{h})",
+  wm_type_label: "Watermark Type",
+  wm_type_text: "Text / Phrase",
+  wm_type_logo: "Logo (Image)",
+  wm_text_placeholder: "Enter watermark text (e.g. @Username)...",
+  wm_text_color: "Color",
+  wm_text_shadow: "Drop shadow (better contrast)",
+  wm_logo_pick: "Choose Logo Image",
+  wm_logo_none: "No logo selected (PNG with transparency recommended)",
+  wm_position_label: "Position",
+  wm_opacity_label: "Opacity",
+  wm_size_label: "Size",
+  wm_margin_label: "Edge Margin",
+  wm_output_label: "Output Folder (originals are never overwritten)",
+  wm_change_output: "Change",
+  wm_apply_btn: "Apply to All ({count})",
+  wm_apply_one_next: "Apply & Next ({cur}/{total})",
+  wm_apply_one_last: "Apply Current ({cur}/{total})",
+  wm_saved_one_notice: "Saved {name} ({done} done in this folder)",
+  wm_applying: "Processing {done}/{total}...",
+  wm_done_notice: "Done! Watermarked {processed} image(s) in {sec}s{failed}.",
+  wm_open_output: "Open Output Folder",
 } as const;
 
 export type I18nKey = keyof typeof EN;
 type DictMap = Record<I18nKey, string>;
 
-const DICT: Record<Lang, DictMap> = {
+const DICT: Record<Lang, Partial<DictMap>> = {
   en: EN,
   fr: {
     checking_auth: "Vérification de la connexion API en cours...",
@@ -394,6 +423,35 @@ const DICT: Record<Lang, DictMap> = {
     pin_search: "Épingler",
     recent_searches: "Récent",
     pinned_tags: "Épinglés",
+    nav_watermark: "Watermark",
+    wm_title: "Générateur de Watermark",
+    wm_subtitle: "Applique un logo ou un texte sur une image unique ou un dossier entier en local (Desktop uniquement)",
+    wm_pick_image: "Image unique",
+    wm_pick_folder: "Dossier (Batch)",
+    wm_no_source: "Sélectionne une image ou un dossier pour prévisualiser ton watermark.",
+    wm_source_folder_info: "{count} images trouvées — aperçu : {name} ({w}×{h})",
+    wm_source_file_info: "1 image — {name} ({w}×{h})",
+    wm_type_label: "Type de watermark",
+    wm_type_text: "Texte / Phrase",
+    wm_type_logo: "Logo (Image)",
+    wm_text_placeholder: "Texte du watermark (ex: @Pseudo)...",
+    wm_text_color: "Couleur",
+    wm_text_shadow: "Ombre portée (meilleur contraste)",
+    wm_logo_pick: "Choisir un logo",
+    wm_logo_none: "Aucun logo sélectionné (PNG transparent recommandé)",
+    wm_position_label: "Position",
+    wm_opacity_label: "Opacité",
+    wm_size_label: "Taille",
+    wm_margin_label: "Marge",
+    wm_output_label: "Dossier de sortie (les originaux ne sont jamais écrasés)",
+    wm_change_output: "Changer",
+    wm_apply_btn: "Tout convertir ({count})",
+    wm_apply_one_next: "Appliquer & Suivante ({cur}/{total})",
+    wm_apply_one_last: "Appliquer celle-ci ({cur}/{total})",
+    wm_saved_one_notice: "{name} enregistrée ({done} faite(s) dans ce dossier)",
+    wm_applying: "Traitement {done}/{total}...",
+    wm_done_notice: "Terminé ! {processed} image(s) convertie(s) en {sec}s{failed}.",
+    wm_open_output: "Ouvrir le dossier",
   },
   ja: {
     checking_auth: "API接続を確認中...",
@@ -1772,7 +1830,7 @@ export function t(
   key: I18nKey,
   vars?: Record<string, string | number>
 ): string {
-  let str: string = DICT[lang]?.[key] ?? DICT.en[key];
+  let str: string = DICT[lang]?.[key] ?? EN[key];
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
       str = str.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
