@@ -3024,7 +3024,7 @@ function renderAccountSection(container: HTMLElement) {
           ${esc(tr("quick_actions_desc"))}
         </p>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button class="primary" id="btn-go-upload">${esc(tr("btn_go_upload"))}</button>
+          <button class="primary desktop-only-nav" id="btn-go-upload">${esc(tr("btn_go_upload"))}</button>
           <button id="btn-go-posts">${esc(tr("btn_go_posts"))}</button>
           <button id="btn-go-myposts">${esc(tr("btn_go_myposts"))}</button>
           <button id="btn-go-favs">${esc(tr("btn_go_favs"))}</button>
@@ -4082,6 +4082,17 @@ function renderCollectionsSection(container: HTMLElement) {
         <div class="muted">${esc(tr("collections_subtitle"))}</div>
       </div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button
+          id="btn-cols-overview-sfw-blur"
+          type="button"
+          data-sfw-blur-btn
+          class="${sfwBlurEnabled ? "primary" : ""}"
+          title="${esc(tr("sfw_blur_tooltip"))}"
+          aria-label="${esc(tr("sfw_blur_tooltip"))}"
+          style="padding:7px 10px; display:inline-flex; align-items:center;"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+        </button>
         <form id="col-create-form" style="display:flex; gap:8px; align-items:center;">
           <input id="col-create-input" type="text" placeholder="${esc(tr("new_collection_placeholder"))}" style="width:210px;" autocomplete="off" />
           <button type="submit" class="primary">${esc(tr("create_collection"))}</button>
@@ -4138,6 +4149,8 @@ function renderCollectionsSection(container: HTMLElement) {
     `
     }
   `;
+
+  document.getElementById("btn-cols-overview-sfw-blur")?.addEventListener("click", toggleSfwBlur);
 
   document.getElementById("col-create-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();

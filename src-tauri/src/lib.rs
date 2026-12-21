@@ -63,7 +63,7 @@ fn parse_semver(v: &str) -> (u32, u32, u32) {
     (major, minor, patch)
 }
 
-fn open_url_in_browser(url: &str) -> Result<(), String> {
+fn open_url_in_browser(app: &AppHandle, url: &str) -> Result<(), String> {
     let allowed = url.starts_with("https://rule34.xxx/")
         || url == BUG_REPORT_URL
         || url == DONATE_URL
@@ -71,33 +71,40 @@ fn open_url_in_browser(url: &str) -> Result<(), String> {
     if !allowed {
         return Err("URL externe non autorisée.".into());
     }
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("rundll32.exe")
-            .args(["url.dll,FileProtocolHandler", url])
-            .spawn()
-            .map_err(|e| format!("Ouverture du navigateur: {e}"))?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("Ouverture du navigateur: {e}"))?;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("Ouverture du navigateur: {e}"))?;
-    }
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
-        let _ = url;
-        return Err("mobile-open-url".into());
+        use tauri_plugin_opener::OpenerExt;
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| format!("Ouverture du navigateur: {e}"))?;
+        return Ok(());
     }
-    Ok(())
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        let _ = app;
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("rundll32.exe")
+                .args(["url.dll,FileProtocolHandler", url])
+                .spawn()
+                .map_err(|e| format!("Ouverture du navigateur: {e}"))?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(url)
+                .spawn()
+                .map_err(|e| format!("Ouverture du navigateur: {e}"))?;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(url)
+                .spawn()
+                .map_err(|e| format!("Ouverture du navigateur: {e}"))?;
+        }
+        Ok(())
+    }
 }
 
 fn open_folder_in_explorer(path: &std::path::Path) -> Result<(), String> {
@@ -170,30 +177,31 @@ async fn save_and_verify_credentials(
 }
 
 #[tauri::command]
-async fn open_rule34_account_page() -> Result<(), String> {
-    open_url_in_browser("https://rule34.xxx/index.php?page=account&s=options")
+async fn open_rule34_account_page(app: AppHandle) -> Result<(), String> {
+    open_url_in_browser(&app, "https://rule34.xxx/index.php?page=account&s=options")
 }
 
 #[tauri::command]
-async fn open_rule34_upload_page() -> Result<(), String> {
-    open_url_in_browser("https://rule34.xxx/index.php?page=post&s=add")
+async fn open_rule34_upload_page(app: AppHandle) -> Result<(), String> {
+    open_url_in_browser(&app, "https://rule34.xxx/index.php?page=post&s=add")
 }
 
 #[tauri::command]
-async fn open_post_in_browser(post_id: u64) -> Result<(), String> {
-    open_url_in_browser(&format!(
-        "https://rule34.xxx/index.php?page=post&s=view&id={post_id}"
-    ))
+async fn open_post_in_browser(app: AppHandle, post_id: u64) -> Result<(), String> {
+    open_url_in_browser(
+        &app,
+        &format!("https://rule34.xxx/index.php?page=post&s=view&id={post_id}"),
+    )
 }
 
 #[tauri::command]
-async fn open_bug_report_page() -> Result<(), String> {
-    open_url_in_browser(BUG_REPORT_URL)
+async fn open_bug_report_page(app: AppHandle) -> Result<(), String> {
+    open_url_in_browser(&app, BUG_REPORT_URL)
 }
 
 #[tauri::command]
-async fn open_donate_page() -> Result<(), String> {
-    open_url_in_browser(DONATE_URL)
+async fn open_donate_page(app: AppHandle) -> Result<(), String> {
+    open_url_in_browser(&app, DONATE_URL)
 }
 
 #[tauri::command]
@@ -279,8 +287,8 @@ async fn check_for_updates() -> Result<UpdateInfo, String> {
 }
 
 #[tauri::command]
-async fn open_release_url(url: String) -> Result<(), String> {
-    open_url_in_browser(&url)
+async fn open_release_url(app: AppHandle, url: String) -> Result<(), String> {
+    open_url_in_browser(&app, &url)
 }
 
 #[tauri::command]
@@ -756,6 +764,7 @@ async fn run_wd14_tagger(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let app_data_dir = app
                 .path()
