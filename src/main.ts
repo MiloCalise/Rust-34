@@ -2208,8 +2208,8 @@ function renderHomeSection(container: HTMLElement) {
           <button type="button" class="home-link-btn" data-home-nav="collections">${esc(tr("nav_collections"))}</button>
           <span class="home-sep" aria-hidden="true"></span>
           <button type="button" class="home-link-btn" data-home-nav="account">My Account</button>
-          <span class="home-sep" aria-hidden="true"></span>
-          <button type="button" class="home-link-btn" data-home-nav="upload">Upload &amp; WD14</button>
+          <span class="home-sep desktop-only-nav" aria-hidden="true"></span>
+          <button type="button" class="home-link-btn desktop-only-nav" data-home-nav="upload">Upload &amp; WD14</button>
         </div>
 
         <form class="home-search-form" id="home-search-form" autocomplete="off">
@@ -3743,41 +3743,89 @@ function handleSelectedFile(file: File) {
   }
 }
 
-function encodeCollectionShareCode(col: PostCollection): string {
-  const cleanName = col.name.replace(/[\r\n]+/g, " ").trim() || "Collection";
-  const idsPart = col.posts.map((p) => p.id.toString(36)).join(",");
-  const raw = `${cleanName}\n${idsPart}`;
-  const bytes = new TextEncoder().encode(raw);
+function bytesToB64Url(bytes: Uint8Array): string {
   let bin = "";
-  for (let i = 0; i < bytes.length; i++) {
-    bin += String.fromCharCode(bytes[i]);
-  }
-  const b64url = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return `R34C1-${b64url}`;
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function decodeCollectionShareCode(input: string): { name: string; postIds: number[] } | null {
+function b64UrlToBytes(b64url: string): Uint8Array {
+  let b64 = b64url.replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4 !== 0) b64 += "=";
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function encodeCollectionShareCode(col: PostCollection): Promise<string> {
+  const cleanName = col.name.replace(/[\r\n]+/g, " ").trim() || "Collection";
+  // Delta-encode base36 IDs so consecutive/nearby IDs compress much smaller
+  let prev = 0;
+  const deltas = col.posts.map((p) => {
+    const d = p.id - prev;
+    prev = p.id;
+    return d.toString(36);
+  });
+  const raw = `${cleanName}\n${deltas.join(",")}`;
+  const rawBytes = new TextEncoder().encode(raw);
+
+  if (typeof CompressionStream !== "undefined") {
+    try {
+      const cs = new CompressionStream("deflate-raw");
+      const writer = cs.writable.getWriter();
+      await writer.write(rawBytes);
+      await writer.close();
+      const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+      if (compressed.length < rawBytes.length) {
+        return `R34C2-${bytesToB64Url(compressed)}`;
+      }
+    } catch {
+      // fall back to R34C1 below
+    }
+  }
+
+  const idsPart = col.posts.map((p) => p.id.toString(36)).join(",");
+  return `R34C1-${bytesToB64Url(new TextEncoder().encode(`${cleanName}\n${idsPart}`))}`;
+}
+
+async function decodeCollectionShareCode(
+  input: string
+): Promise<{ name: string; postIds: number[] } | null> {
   const trimmed = input.trim();
-  if (!trimmed.startsWith("R34C1-")) return null;
+  if (!trimmed.startsWith("R34C1-") && !trimmed.startsWith("R34C2-")) return null;
   try {
-    let b64 = trimmed.slice(6).replace(/-/g, "+").replace(/_/g, "/");
-    while (b64.length % 4 !== 0) b64 += "=";
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) {
-      bytes[i] = bin.charCodeAt(i);
+    const isV2 = trimmed.startsWith("R34C2-");
+    let bytes = b64UrlToBytes(trimmed.slice(6));
+    if (isV2) {
+      if (typeof DecompressionStream === "undefined") return null;
+      const ds = new DecompressionStream("deflate-raw");
+      const writer = ds.writable.getWriter();
+      await writer.write(new Uint8Array(bytes));
+      await writer.close();
+      bytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
     }
     const decoded = new TextDecoder().decode(bytes);
     const nl = decoded.indexOf("\n");
     if (nl < 0) return null;
     const name = decoded.slice(0, nl).trim() || "Imported Collection";
     const idsStr = decoded.slice(nl + 1).trim();
+    if (!idsStr) return { name, postIds: [] };
+    if (isV2) {
+      let cur = 0;
+      const postIds: number[] = [];
+      for (const part of idsStr.split(",")) {
+        const d = parseInt(part, 36);
+        if (!Number.isFinite(d)) continue;
+        cur += d;
+        if (cur > 0) postIds.push(cur);
+      }
+      return { name, postIds };
+    }
     const postIds = idsStr
-      ? idsStr
-          .split(",")
-          .map((s) => parseInt(s, 36))
-          .filter((n) => Number.isFinite(n) && n > 0)
-      : [];
+      .split(",")
+      .map((s) => parseInt(s, 36))
+      .filter((n) => Number.isFinite(n) && n > 0);
     return { name, postIds };
   } catch {
     return null;
@@ -3785,7 +3833,7 @@ function decodeCollectionShareCode(input: string): { name: string; postIds: numb
 }
 
 async function copyShareCodeForCollection(col: PostCollection) {
-  const code = encodeCollectionShareCode(col);
+  const code = await encodeCollectionShareCode(col);
   try {
     await navigator.clipboard.writeText(code);
   } catch {
@@ -4100,7 +4148,7 @@ function renderCollectionsSection(container: HTMLElement) {
   document.getElementById("col-import-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const raw = ((document.getElementById("col-import-input") as HTMLInputElement | null)?.value || "").trim();
-    const parsed = decodeCollectionShareCode(raw);
+    const parsed = await decodeCollectionShareCode(raw);
     if (!parsed) {
       state.collectionError = tr("collection_import_invalid");
       state.collectionNotice = "";
@@ -4170,9 +4218,12 @@ function renderPreviewModal(post: R34Post): string {
     <div class="modal-backdrop" id="modal-backdrop">
       <div class="modal-content">
         <div class="modal-header">
-          <div class="modal-title-meta" title="Post #${post.id} · ★ ${post.score} · ${post.width}×${post.height}${post.owner ? ` · ${tr("by_author")} ${esc(post.owner)}` : ""}">
-            <strong>Post #${post.id}</strong>
-            <span class="muted"> · ★ ${post.score} · ${post.width}×${post.height}${post.owner ? ` · ${esc(tr("by_author"))} ${esc(post.owner)}` : ""}</span>
+          <div class="modal-title-row">
+            <div class="modal-title-meta" title="Post #${post.id} · ★ ${post.score} · ${post.width}×${post.height}${post.owner ? ` · ${tr("by_author")} ${esc(post.owner)}` : ""}">
+              <strong>Post #${post.id}</strong>
+              <span class="muted"> · ★ ${post.score} · ${post.width}×${post.height}${post.owner ? ` · ${esc(tr("by_author"))} ${esc(post.owner)}` : ""}</span>
+            </div>
+            <button id="btn-close-modal-top" class="mobile-only-btn modal-close-top" aria-label="Close">×</button>
           </div>
           <div class="modal-actions">
             <button id="btn-prev-preview" ${!hasPrev ? "disabled" : ""}>←</button>
@@ -4336,6 +4387,7 @@ function wirePreviewModal(post: R34Post) {
     if ((e.target as HTMLElement).id === "modal-backdrop") closePreview();
   });
   document.getElementById("btn-close-modal")?.addEventListener("click", closePreview);
+  document.getElementById("btn-close-modal-top")?.addEventListener("click", closePreview);
   document.getElementById("btn-prev-preview")?.addEventListener("click", () => stepPreview(-1));
   document.getElementById("btn-next-preview")?.addEventListener("click", () => stepPreview(1));
 
