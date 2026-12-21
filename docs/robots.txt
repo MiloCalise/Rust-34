@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://milocalise.github.io/Rust-34/sitemap.xml

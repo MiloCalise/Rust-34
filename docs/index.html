@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rust 34 — Fast, Local-First Rule34 Client for Desktop, iOS &amp; Android</title>
+  <meta name="description" content="Rust 34 is a fast, free, open-source Rule34 client built with Rust &amp; Tauri v2 for Windows, macOS, Linux, iOS (IPA / iLoader / SideStore) and Android (APK). Features SFW Home &amp; Blur mode, Collections, Auto-Scroll, and local WD14 ONNX AI auto-tagging." />
+  <meta name="keywords" content="Rust 34, Rule34 client, Rule34 desktop app, Rule34 iOS IPA, Rule34 Android APK, Booru client, Tauri, Rust, WD14 ONNX tagger, SideStore, AltStore, iLoader" />
+  <meta name="author" content="MiloCalise" />
+  <meta name="theme-color" content="#926dff" />
+  <link rel="canonical" href="https://milocalise.github.io/Rust-34/" />
+  <link rel="icon" type="image/png" href="screenshots/logo.png" />
+
+  <!-- Open Graph / Social Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Rust 34" />
+  <meta property="og:title" content="Rust 34 — Fast, Local-First Rule34 Client" />
+  <meta property="og:description" content="Open-source Rule34 client for Windows, macOS, Linux, iOS &amp; Android. Built in Rust &amp; Tauri v2 with Collections, SFW Blur, Auto-Scroll &amp; local WD14 AI auto-tagging." />
+  <meta property="og:url" content="https://milocalise.github.io/Rust-34/" />
+  <meta property="og:image" content="https://milocalise.github.io/Rust-34/screenshots/home.gif" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Rust 34 — Fast, Local-First Rule34 Client" />
+  <meta name="twitter:description" content="Fast, local-first Rule34 client for Windows, macOS, Linux, iOS (IPA) &amp; Android (APK), built in Rust &amp; Tauri v2." />
+  <meta name="twitter:image" content="https://milocalise.github.io/Rust-34/screenshots/home.gif" />
+
+  <!-- Structured Data (JSON-LD SoftwareApplication) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Rust 34",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows, macOS, Linux, iOS, Android",
+    "softwareVersion": "0.1.9",
+    "description": "Fast, local-first Rule34 client built with Rust and Tauri v2 featuring SFW Home & Quick Blur mode, per-account Collections with serverless sharing, Auto-Scroll, and local WD14 ONNX AI auto-tagging.",
+    "url": "https://milocalise.github.io/Rust-34/",
+    "downloadUrl": "https://github.com/MiloCalise/Rust-34/releases/latest",
+    "image": "https://milocalise.github.io/Rust-34/screenshots/logo.png",
+    "screenshot": [
+      "https://milocalise.github.io/Rust-34/screenshots/home.gif",
+      "https://milocalise.github.io/Rust-34/screenshots/posts-explorer.png",
+      "https://milocalise.github.io/Rust-34/screenshots/collections.png",
+      "https://milocalise.github.io/Rust-34/screenshots/upload-wd14.png"
+    ],
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "MiloCalise",
+      "url": "https://github.com/MiloCalise"
+    },
+    "sameAs": [
+      "https://github.com/MiloCalise/Rust-34"
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0d0f14;
+      --bg-elevated: #141821;
+      --bg-card: #191f2c;
+      --bg-hover: #212838;
+      --border: #262e40;
+      --text: #eef1f7;
+      --text-muted: #98a2b8;
+      --accent: #926dff;
+      --accent-hover: #a688ff;
+      --accent-dim: rgba(146, 109, 255, 0.14);
+      --accent-ink: #0c0916;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background:
+        radial-gradient(900px 420px at 50% -80px, rgba(146, 109, 255, 0.18), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent-hover); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Navbar */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(13, 15, 20, 0.82);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: -0.01em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 14px;
+    }
+    .nav-links a { color: var(--text-muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.12s;
+      text-decoration: none;
+    }
+    .btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--accent);
+      text-decoration: none;
+    }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .btn.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    .btn.sm { padding: 7px 13px; font-size: 13px; }
+
+    /* Hero */
+    .hero {
+      padding: 68px 0 48px;
+      text-align: center;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--accent-dim);
+      border: 1px solid rgba(146, 109, 255, 0.35);
+      color: var(--accent-hover);
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+
+    .hero h1 {
+      font-size: clamp(34px, 5.5vw, 54px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 16px;
+    }
+
+    .hero h1 span {
+      background: linear-gradient(135deg, #c2abff 0%, #926dff 60%, #7148f5 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-subtitle {
+      max-width: 680px;
+      margin: 0 auto 28px;
+      font-size: clamp(15.5px, 2vw, 18px);
+      color: var(--text-muted);
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .platform-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 42px;
+    }
+
+    .pill {
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .hero-preview {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      max-width: 960px;
+      margin: 0 auto;
+    }
+    .hero-preview img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Sections */
+    section { padding: 64px 0; }
+
+    .section-head {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 36px;
+    }
+    .section-head h2 {
+      font-size: clamp(24px, 3.5vw, 34px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 10px;
+    }
+    .section-head p { color: var(--text-muted); font-size: 15.5px; }
+
+    /* Gallery */
+    .gallery-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .gallery-tab {
+      padding: 7px 14px;
+      border-radius: 9px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .gallery-tab:hover { color: var(--text); border-color: var(--accent); }
+    .gallery-tab.active {
+      background: var(--accent-dim);
+      border-color: var(--accent);
+      color: var(--accent-hover);
+    }
+
+    .gallery-stage {
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      max-width: 980px;
+      margin: 0 auto;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+    .gallery-stage img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .gallery-caption {
+      padding: 12px 18px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      text-align: center;
+    }
+
+    /* Features Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card h3 {
+      font-size: 17px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .card p, .card li {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .card ul {
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .icon-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--accent-dim);
+      color: var(--accent-hover);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+
+    /* Code / Copy Box */
+    .copy-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      margin-top: 4px;
+    }
+    .copy-box code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 48px;
+      margin-top: 32px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .footer-links a { color: var(--text-muted); }
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 720px) {
+      .nav-links { display: none; }
+      .hero { padding: 44px 0 32px; }
+      section { padding: 44px 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img src="screenshots/logo.png" alt="Rust 34 Logo" width="32" height="32" />
+        <span>Rust 34</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#screenshots">Screenshots</a>
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/MiloCalise/Rust-34" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <a class="btn primary sm" href="https://github.com/MiloCalise/Rust-34/releases/latest" target="_blank" rel="noopener">
+        Download <span id="nav-ver">v0.1.9</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <div class="hero-badge">Open Source · Rust + Tauri v2 · <span id="hero-ver">v0.1.9</span></div>
+        <h1>Fast, local-first <span>Rule34</span> client.</h1>
+        <p class="hero-subtitle">
+          Browse rule34.xxx natively on Desktop &amp; Mobile with an SFW Home screen, instant Random posts,
+          per-account Collections with serverless sharing, Quick Blur mode, and local WD14 ONNX AI auto-tagging.
+        </p>
+        <div class="hero-actions">
+          <a class="btn primary" href="https://github.com/MiloCalise/Rust-34/releases/latest" target="_blank" rel="noopener">
+            Download Latest Release
+          </a>
+          <a class="btn" href="https://github.com/MiloCalise/Rust-34" target="_blank" rel="noopener">
+            View Source on GitHub
+          </a>
+        </div>
+        <div class="platform-pills">
+          <span class="pill">Windows (.exe / .msi)</span>
+          <span class="pill">macOS (.dmg)</span>
+          <span class="pill">Linux (.AppImage / .deb)</span>
+          <span class="pill">iOS (.ipa · iLoader / SideStore)</span>
+          <span class="pill">Android (.apk)</span>
+        </div>
+
+        <div class="hero-preview">
+          <img src="screenshots/home.gif" alt="Rust 34 SFW Home landing page with animated pixel-art waifu post counter" width="1280" height="720" />
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <div class="container">
+        <div class="section-head">
+          <h2>Screenshots</h2>
+          <p>Clean, modern dark &amp; light UI across Desktop, iOS, and Android — with built-in SFW Blur mode.</p>
+        </div>
+
+        <div class="gallery-tabs" role="tablist">
+          <button class="gallery-tab active" type="button" data-src="screenshots/posts-explorer.png" data-caption="Posts Explorer — live tag autocomplete, pinned &amp; recent searches, filters, instant Random &amp; Quick SFW Blur.">Posts Explorer</button>
+          <button class="gallery-tab" type="button" data-src="screenshots/collections.png" data-caption="Collections — save posts into custom per-account collections, Auto-Scroll, batch download &amp; share via R34C2 codes.">Collections</button>
+          <button class="gallery-tab" type="button" data-src="screenshots/upload-wd14.png" data-caption="Upload &amp; Local WD14 AI Tagger — run ONNX WD14 inference locally on CPU to auto-tag images &amp; videos (Desktop).">Upload &amp; WD14 AI</button>
+          <button class="gallery-tab" type="button" data-src="screenshots/my-account.png" data-caption="My Account — overview, your uploads, favorites, blacklist &amp; quick actions.">My Account</button>
+          <button class="gallery-tab" type="button" data-src="screenshots/settings.png" data-caption="Settings — 9 UI languages, 6 accent colors, Dark/Light/System theme, local folders &amp; automatic update checker.">Settings</button>
+        </div>
+
+        <div class="gallery-stage">
+          <img id="gallery-img" src="screenshots/posts-explorer.png" alt="Rust 34 Posts Explorer interface" loading="lazy" />
+          <div id="gallery-caption" class="gallery-caption">
+            Posts Explorer — live tag autocomplete, pinned &amp; recent searches, filters, instant Random &amp; Quick SFW Blur.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built for speed &amp; privacy</h2>
+          <p>No tracking, no third-party servers, credentials stored locally in your OS keychain or encrypted app sandbox.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <h3><span class="icon-badge">👁</span> SFW Home &amp; Quick Blur</h3>
+            <p>Launches on a clean SFW landing page with live tag search and a pixel-art post counter. Toggle full-screen SFW Blur anytime via the Eye button or <code>B</code> shortcut.</p>
+          </article>
+
+          <article class="card">
+            <h3><span class="icon-badge">⚡</span> Instant Explorer &amp; Random</h3>
+            <p>Live tag autocomplete, pinned &amp; recent searches, media/rating/AI/sort filters, numbered pagination, and 0 ms prefetched Global Random posts.</p>
+          </article>
+
+          <article class="card">
+            <h3><span class="icon-badge">★</span> Collections &amp; Sharing</h3>
+            <p>Organize posts into per-account collections, launch Auto-Scroll inside a collection, batch download all media, and share collections with compact serverless <code>R34C2</code> codes.</p>
+          </article>
+
+          <article class="card">
+            <h3><span class="icon-badge">🤖</span> Local WD14 AI Tagger</h3>
+            <p>Run WD14 ONNX models directly on your PC in Rust — auto-detect characters, general tags, ratings, and titles for images, GIFs, and videos with zero cloud uploads.</p>
+          </article>
+
+          <article class="card">
+            <h3><span class="icon-badge">▶</span> Smart Viewer &amp; Auto-Scroll</h3>
+            <p>Dedicated desktop viewer with manga-friendly zoom &amp; pan, touch swipe navigation on mobile, next-image preloading, and customizable Auto-Scroll (3s / 5s / 10s / 1–99s).</p>
+          </article>
+
+          <article class="card">
+            <h3><span class="icon-badge">🌍</span> 9 Languages &amp; Themes</h3>
+            <p>Available in English, French, Spanish, German, Japanese, Portuguese, Russian, Italian, and Chinese — with System/Dark/Light mode and 6 accent colors.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="download">
+      <div class="container">
+        <div class="section-head">
+          <h2>Download &amp; Installation</h2>
+          <p>Free and open-source prebuilt binaries for every platform via GitHub Releases.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <h3><span class="icon-badge">💻</span> Desktop (Win / Mac / Linux)</h3>
+            <ul>
+              <li><strong>Windows</strong>: <code>.exe</code> (NSIS) or <code>.msi</code> installer</li>
+              <li><strong>macOS</strong>: <code>.dmg</code> (Apple Silicon arm64)</li>
+              <li><strong>Linux</strong>: <code>.AppImage</code> or <code>.deb</code> (Ubuntu 24.04+)</li>
+            </ul>
+            <div style="margin-top:auto; padding-top:10px;">
+              <a class="btn primary sm" style="width:100%;" href="https://github.com/MiloCalise/Rust-34/releases/latest" target="_blank" rel="noopener">
+                Download Desktop Build
+              </a>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3><span class="icon-badge">📱</span> iOS (iPhone &amp; iPad)</h3>
+            <p>Install the unsigned <code>.ipa</code> with <a href="https://iloader.app" target="_blank" rel="noopener">iLoader</a>, or add our official source to <strong>SideStore / AltStore / Feather</strong> for automatic updates:</p>
+            <div class="copy-box">
+              <code id="altstore-url">https://raw.githubusercontent.com/MiloCalise/Rust-34/main/altstore-source.json</code>
+              <button class="btn sm" id="btn-copy-source" type="button">Copy</button>
+            </div>
+            <div style="margin-top:auto; padding-top:10px;">
+              <a class="btn sm" style="width:100%;" href="https://github.com/MiloCalise/Rust-34/releases/latest" target="_blank" rel="noopener">
+                Download iOS .ipa
+              </a>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3><span class="icon-badge">🤖</span> Android</h3>
+            <p>Download and tap <code>Rust-34_v*_android_arm64.apk</code> directly on your Android device (self-signed for 1-tap install), or track releases automatically with <strong>Obtainium</strong>.</p>
+            <div style="margin-top:auto; padding-top:10px;">
+              <a class="btn sm" style="width:100%;" href="https://github.com/MiloCalise/Rust-34/releases/latest" target="_blank" rel="noopener">
+                Download Android .apk
+              </a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>© 2026 Rust 34 · Open Source (MIT License) · Not affiliated with rule34.xxx</div>
+      <div class="footer-links">
+        <a href="https://github.com/MiloCalise/Rust-34" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/MiloCalise/Rust-34/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/MiloCalise/Rust-34/issues" target="_blank" rel="noopener">Report a Bug</a>
+        <a href="https://paypal.me/milotavares" target="_blank" rel="noopener">Support via PayPal</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Screenshot switcher
+    const tabs = document.querySelectorAll(".gallery-tab");
+    const img = document.getElementById("gallery-img");
+    const cap = document.getElementById("gallery-caption");
+    tabs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabs.forEach((t) => t.classList.remove("active"));
+        btn.classList.add("active");
+        img.src = btn.dataset.src;
+        img.alt = "Rust 34 — " + btn.textContent;
+        cap.textContent = btn.dataset.caption;
+      });
+    });
+
+    // Copy AltStore/SideStore source URL
+    const copyBtn = document.getElementById("btn-copy-source");
+    copyBtn?.addEventListener("click", async () => {
+      const url = document.getElementById("altstore-url").textContent.trim();
+      try {
+        await navigator.clipboard.writeText(url);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => (copyBtn.textContent = "Copy"), 1800);
+      } catch {
+        // ignore
+      }
+    });
+
+    // Keep displayed version synced with latest GitHub Release
+    fetch("https://api.github.com/repos/MiloCalise/Rust-34/releases/latest")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.tag_name) {
+          const navVer = document.getElementById("nav-ver");
+          const heroVer = document.getElementById("hero-ver");
+          if (navVer) navVer.textContent = data.tag_name;
+          if (heroVer) heroVer.textContent = data.tag_name;
+        }
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>
