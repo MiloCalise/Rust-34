@@ -13,23 +13,25 @@
 
 ---
 
-## Download & Installation
+## Screenshots
 
-All pre-built installers, executables, and mobile packages are published on the [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) page.
+### Home Landing Page
+![Home Landing Page](docs/screenshots/home.gif)
 
-### Desktop (Windows, Linux, macOS)
-- Download the installer or binary for your OS from [**GitHub Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) (`.exe` / `.msi`, `.AppImage` / `.deb`, `.dmg`).
+### Posts Explorer
+![Posts Explorer](docs/screenshots/posts-explorer.png)
 
-### iOS (iPhone / iPad — iOS 15+)
-- Recommended setup: use [**iLoader**](https://iloader.app) ([GitHub](https://github.com/nab138/iloader)) to set up **SideStore** / **LiveContainer** on your iPhone, then add the official Rust 34 source for 1-click installs & automatic updates:
-  ```text
-  https://raw.githubusercontent.com/MiloCalise/Rust-34/main/altstore-source.json
-  ```
-- Or download the unsigned `Rust-34_vX.Y.Z_ios_unsigned.ipa` directly from [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) and sideload it with **iLoader**, **SideStore**, **AltStore**, **Feather**, or **Sideloadly**.
-- Downloaded media on iOS is saved directly in the **Files** app under **On My iPhone → Rust 34**.
+### Collections & Serverless Sharing
+![Collections](docs/screenshots/collections.png)
 
-### Android (arm64)
-- Download `Rust-34_vX.Y.Z_android_arm64.apk` from [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) and install it directly in 1 tap (or track updates automatically with **Obtainium**).
+### My Account
+![My Account](docs/screenshots/my-account.png)
+
+### Upload & Local WD14 AI Tagger
+![Upload & WD14 Tagger](docs/screenshots/upload-wd14.png)
+
+### Settings & Customization
+![Settings](docs/screenshots/settings.png)
 
 ---
 
@@ -94,25 +96,23 @@ All pre-built installers, executables, and mobile packages are published on the 
 
 ---
 
-## Screenshots *(NSFW thumbnails blurred)*
+## Download & Installation
 
-### Home Landing Page (SFW)
-![Home Landing Page](docs/screenshots/home.gif)
+All pre-built installers, executables, and mobile packages are published on the [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) page.
 
-### Posts Explorer
-![Posts Explorer](docs/screenshots/posts-explorer.png)
+### Desktop (Windows, Linux, macOS)
+- Download the installer or binary for your OS from [**GitHub Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) (`.exe` / `.msi`, `.AppImage` / `.deb`, `.dmg`).
 
-### Collections & Serverless Sharing
-![Collections](docs/screenshots/collections.png)
+### iOS (iPhone / iPad — iOS 15+)
+- Recommended setup: use [**iLoader**](https://iloader.app) ([GitHub](https://github.com/nab138/iloader)) to set up **SideStore** / **LiveContainer** on your iPhone, then add the official Rust 34 source for 1-click installs & automatic updates:
+  ```text
+  https://raw.githubusercontent.com/MiloCalise/Rust-34/main/altstore-source.json
+  ```
+- Or download the unsigned `Rust-34_vX.Y.Z_ios_unsigned.ipa` directly from [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) and sideload it with **iLoader**, **SideStore**, **AltStore**, **Feather**, or **Sideloadly**.
+- Downloaded media on iOS is saved directly in the **Files** app under **On My iPhone → Rust 34**.
 
-### My Account
-![My Account](docs/screenshots/my-account.png)
-
-### Upload & Local WD14 AI Tagger
-![Upload & WD14 Tagger](docs/screenshots/upload-wd14.png)
-
-### Settings & Customization
-![Settings](docs/screenshots/settings.png)
+### Android (arm64)
+- Download `Rust-34_vX.Y.Z_android_arm64.apk` from [**Releases**](https://github.com/MiloCalise/Rust-34/releases/latest) and install it directly in 1 tap (or track updates automatically with **Obtainium**).
 
 ---
 
