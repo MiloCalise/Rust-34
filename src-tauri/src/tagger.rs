@@ -3,7 +3,7 @@ mod imp {
 use crate::models::{DownloadProgressEvent, PredictedTag, TaggerPrediction, Wd14ModelInfo};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use futures_util::StreamExt;
-use image::{imageops::FilterType, GenericImageView, Rgba, RgbaImage};
+use image::{imageops::FilterType, DynamicImage, GenericImageView, Rgba, RgbaImage};
 use ndarray::Array4;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -185,6 +185,25 @@ impl Wd14Tagger {
         general_threshold: f32,
         character_threshold: f32,
     ) -> Result<TaggerPrediction, String> {
+        let clean_b64 = image_base64
+            .split_once(",")
+            .map(|(_, b)| b)
+            .unwrap_or(image_base64);
+        let raw_bytes = BASE64
+            .decode(clean_b64.trim())
+            .map_err(|e| format!("Décodage image base64: {e}"))?;
+        let img = image::load_from_memory(&raw_bytes)
+            .map_err(|e| format!("Décodage image (PNG/JPG/WebP/GIF): {e}"))?;
+        self.predict_from_image(model_id, &img, general_threshold, character_threshold)
+    }
+
+    pub fn predict_from_image(
+        &self,
+        model_id: &str,
+        img: &DynamicImage,
+        general_threshold: f32,
+        character_threshold: f32,
+    ) -> Result<TaggerPrediction, String> {
         let start = Instant::now();
 
         if !self.is_downloaded(model_id) {
@@ -193,15 +212,7 @@ impl Wd14Tagger {
             ));
         }
 
-        let clean_b64 = image_base64
-            .split_once(",")
-            .map(|(_, b)| b)
-            .unwrap_or(image_base64);
-        let raw_bytes = BASE64
-            .decode(clean_b64.trim())
-            .map_err(|e| format!("Décodage image base64: {e}"))?;
-
-        let input_array = preprocess_wd14(&raw_bytes)?;
+        let input_array = preprocess_wd14_image(img);
 
         let mut guard = self
             .loaded
@@ -319,9 +330,7 @@ fn load_selected_tags(csv_path: &Path) -> Result<Vec<CsvTag>, String> {
 /// 2) Pad to square with white pixels
 /// 3) Resize to 448x448
 /// 4) Convert RGB -> BGR float32 in [0.0, 255.0], layout NHWC [1, 448, 448, 3]
-fn preprocess_wd14(image_bytes: &[u8]) -> Result<Array4<f32>, String> {
-    let img = image::load_from_memory(image_bytes)
-        .map_err(|e| format!("Décodage image (PNG/JPG/WebP/GIF): {e}"))?;
+fn preprocess_wd14_image(img: &DynamicImage) -> Array4<f32> {
     let (w, h) = img.dimensions();
     let max_dim = w.max(h);
 
@@ -349,7 +358,7 @@ fn preprocess_wd14(image_bytes: &[u8]) -> Result<Array4<f32>, String> {
         tensor[[0, y as usize, x as usize, 2]] = px[0] as f32;
     }
 
-    Ok(tensor)
+    tensor
 }
 }
 

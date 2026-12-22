@@ -266,3 +266,51 @@ pub struct WatermarkResult {
     pub output_dir: String,
     pub elapsed_ms: u128,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenamerScanItem {
+    pub path: String,
+    pub file_name: String,
+    pub ext: String,
+    pub thumb_data_url: String,
+    pub character_tags: Vec<String>,
+    pub general_tags: Vec<String>,
+    pub rating: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenamerScanProgress {
+    pub done: usize,
+    pub total: usize,
+    pub current_file: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenamerScanResult {
+    pub folder: String,
+    pub items: Vec<RenamerScanItem>,
+    pub cancelled: bool,
+    pub elapsed_ms: u128,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenamePair {
+    pub old_path: String,
+    pub new_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenameAppliedPair {
+    pub old_path: String,
+    pub new_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenameBatchResult {
+    pub renamed: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub errors: Vec<String>,
+    pub applied: Vec<RenameAppliedPair>,
+}

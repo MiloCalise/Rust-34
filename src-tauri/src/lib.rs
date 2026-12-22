@@ -1,13 +1,15 @@
 mod models;
 mod r34_client;
+mod renamer;
 mod storage;
 mod tagger;
 mod watermark;
 
 use models::{
     AccountProfile, AuthStatus, CollectionDownloadProgress, Credentials, LocalSettings,
-    PostCollection, R34Post, TagSuggestion, TaggerPrediction, UpdateInfo, ViewerPayload,
-    WatermarkRequest, WatermarkResult, WatermarkSourceInfo, Wd14ModelInfo,
+    PostCollection, R34Post, RenameBatchResult, RenamePair, RenamerScanResult, TagSuggestion,
+    TaggerPrediction, UpdateInfo, ViewerPayload, WatermarkRequest, WatermarkResult,
+    WatermarkSourceInfo, Wd14ModelInfo,
 };
 use r34_client::R34Client;
 use std::path::PathBuf;
@@ -834,6 +836,42 @@ fn open_custom_folder(path: String) -> Result<(), String> {
     open_folder_in_explorer(&p)
 }
 
+#[tauri::command]
+async fn scan_folder_wd14(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder: String,
+    model_id: String,
+    general_threshold: f32,
+    character_threshold: f32,
+) -> Result<RenamerScanResult, String> {
+    let tagger = state.tagger.clone();
+    tokio::task::spawn_blocking(move || {
+        renamer::scan_folder(
+            &app,
+            &tagger,
+            &folder,
+            &model_id,
+            general_threshold,
+            character_threshold,
+        )
+    })
+    .await
+    .map_err(|e| format!("Erreur thread scan WD14: {e}"))?
+}
+
+#[tauri::command]
+fn cancel_renamer_scan() {
+    renamer::cancel_scan();
+}
+
+#[tauri::command]
+async fn apply_rename_batch(pairs: Vec<RenamePair>) -> Result<RenameBatchResult, String> {
+    tokio::task::spawn_blocking(move || renamer::apply_rename_batch(pairs))
+        .await
+        .map_err(|e| format!("Erreur thread renommage: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -912,6 +950,9 @@ pub fn run() {
             inspect_watermark_source,
             apply_watermark_batch,
             open_custom_folder,
+            scan_folder_wd14,
+            cancel_renamer_scan,
+            apply_rename_batch,
         ])
         .run(tauri::generate_context!())
         .expect("Erreur au lancement de R34 Desktop");

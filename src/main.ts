@@ -9,6 +9,12 @@ import type {
   LocalSettings,
   PostCollection,
   R34Post,
+  RenameAppliedPair,
+  RenameBatchResult,
+  RenamePair,
+  RenamerScanItem,
+  RenamerScanProgress,
+  RenamerScanResult,
   TaggerPrediction,
   TagSuggestion,
   WatermarkProgressEvent,
@@ -36,6 +42,13 @@ type WatermarkPosition =
   | "bottom-center"
   | "bottom-right";
 type AccountTab = "overview" | "my-posts" | "favorites" | "settings";
+type UploadTab = "tagger" | "renamer";
+type RenamerPattern =
+  | "char_tags"
+  | "char_only"
+  | "prefix_tags"
+  | "prefix_only"
+  | "tags_only";
 type BooruSource = "rule34" | "danbooru" | "safebooru" | "gelbooru";
 type MediaFilter = "all" | "image" | "gif" | "video";
 type RatingFilter = "all" | "safe" | "questionable" | "explicit";
@@ -146,6 +159,26 @@ interface AppState {
   wmStepDoneCount: number;
   wmStepNotice: string;
   wmError: string;
+  // AI Batch Renamer (sub-tab in Upload & WD14)
+  uploadTab: UploadTab;
+  renFolder: string;
+  renItems: RenamerScanItem[];
+  renSelected: Record<string, boolean>;
+  renCustomStems: Record<string, string>;
+  renPattern: RenamerPattern;
+  renPrefix: string;
+  renMaxTags: number;
+  renSeparator: "_" | "-" | " ";
+  renFilterGeneric: boolean;
+  renIncludeRating: boolean;
+  renScanning: boolean;
+  renScanProgress: RenamerScanProgress | null;
+  renScanElapsedMs: number;
+  renScanCancelled: boolean;
+  renApplying: boolean;
+  renError: string;
+  renNotice: string;
+  renLastApplied: RenameAppliedPair[];
 }
 
 const state: AppState = {
@@ -245,6 +278,25 @@ const state: AppState = {
   wmStepDoneCount: 0,
   wmStepNotice: "",
   wmError: "",
+  uploadTab: "tagger",
+  renFolder: "",
+  renItems: [],
+  renSelected: {},
+  renCustomStems: {},
+  renPattern: "char_tags",
+  renPrefix: "",
+  renMaxTags: 3,
+  renSeparator: "_",
+  renFilterGeneric: true,
+  renIncludeRating: false,
+  renScanning: false,
+  renScanProgress: null,
+  renScanElapsedMs: 0,
+  renScanCancelled: false,
+  renApplying: false,
+  renError: "",
+  renNotice: "",
+  renLastApplied: [],
 };
 
 const appEl = document.getElementById("app")!;
@@ -1739,6 +1791,22 @@ async function init() {
         done: ev.payload.done,
         total: ev.payload.total,
       })} — ${ev.payload.current_file}`;
+    }
+  });
+
+  await listen<RenamerScanProgress>("renamer-scan-progress", (ev) => {
+    state.renScanProgress = ev.payload;
+    const fill = document.getElementById("ren-progress-fill");
+    const label = document.getElementById("ren-progress-label");
+    if (fill && ev.payload.total > 0) {
+      fill.style.width = `${((ev.payload.done / ev.payload.total) * 100).toFixed(1)}%`;
+    }
+    if (label) {
+      const cur = ev.payload.current_file ? ` — ${ev.payload.current_file}` : "";
+      label.textContent = `${tr("ren_scanning", {
+        done: ev.payload.done,
+        total: ev.payload.total,
+      })}${cur}`;
     }
   });
 
@@ -3708,16 +3776,130 @@ function renderSettingsTab(container: HTMLElement) {
   });
 }
 
+const RENAMER_GENERIC_TAGS = new Set([
+  "1girl", "1boy", "2girls", "2boys", "multiple_girls", "multiple_boys",
+  "solo", "solo_focus", "looking_at_viewer", "looking_back", "looking_away",
+  "simple_background", "white_background", "grey_background", "transparent_background",
+  "upper_body", "lower_body", "full_body", "cowboy_shot", "portrait", "close-up",
+  "highres", "absurdres", "lowres", "commentary_request", "english_text", "japanese_text",
+  "signature", "watermark", "artist_name", "dated", "border", "white_border",
+  "blush", "open_mouth", "closed_mouth", "parted_lips", "eyelashes", "long_hair",
+  "short_hair", "medium_hair", "very_long_hair", "bangs", "hair_between_eyes",
+  "breasts", "medium_breasts", "large_breasts", "small_breasts", "flat_chest",
+  "cleavage", "navel", "thighs", "bare_shoulders", "collarbone", "fingers",
+]);
+
+function cleanRenamerToken(raw: string): string {
+  // Strip _(series) suffix from character tags for concise filenames
+  const stripped = raw.replace(/_\([^)]+\)$/, "").replace(/\([^)]+\)$/, "");
+  return stripped
+    .trim()
+    .toLowerCase()
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, "")
+    .replace(/\s+/g, "_");
+}
+
+function computeRenamerStems(): Record<string, string> {
+  const sep = state.renSeparator;
+  const padLen = Math.max(3, String(state.renItems.length).length);
+  const cleanPrefix = cleanRenamerToken(state.renPrefix);
+  const usedCounts = new Map<string, number>();
+  const result: Record<string, string> = {};
+
+  state.renItems.forEach((item, idx) => {
+    const manual = state.renCustomStems[item.path];
+    if (manual !== undefined && manual.trim().length > 0) {
+      result[item.path] = manual.trim();
+      return;
+    }
+
+    const parts: string[] = [];
+    const primaryChar = item.character_tags.length > 0 ? cleanRenamerToken(item.character_tags[0]) : "";
+    const filteredGeneral = item.general_tags
+      .filter((tag) => !state.renFilterGeneric || !RENAMER_GENERIC_TAGS.has(tag))
+      .slice(0, state.renMaxTags)
+      .map(cleanRenamerToken)
+      .filter(Boolean);
+
+    if (state.renPattern === "char_tags") {
+      if (primaryChar) parts.push(primaryChar);
+      else if (cleanPrefix) parts.push(cleanPrefix);
+      parts.push(...filteredGeneral);
+    } else if (state.renPattern === "char_only") {
+      if (primaryChar) parts.push(primaryChar);
+      else if (cleanPrefix) parts.push(cleanPrefix);
+      else if (filteredGeneral.length) parts.push(filteredGeneral[0]);
+    } else if (state.renPattern === "prefix_tags") {
+      if (cleanPrefix) parts.push(cleanPrefix);
+      else if (primaryChar) parts.push(primaryChar);
+      parts.push(...filteredGeneral);
+    } else if (state.renPattern === "prefix_only") {
+      if (cleanPrefix) parts.push(cleanPrefix);
+      else if (primaryChar) parts.push(primaryChar);
+    } else if (state.renPattern === "tags_only") {
+      parts.push(...filteredGeneral);
+      if (parts.length === 0 && primaryChar) parts.push(primaryChar);
+    }
+
+    if (state.renIncludeRating && item.rating) {
+      parts.push(item.rating);
+    }
+
+    // Deduplicate consecutive/repeated tokens
+    const deduped: string[] = [];
+    for (const p of parts) {
+      if (p && !deduped.includes(p)) deduped.push(p);
+    }
+
+    let base = deduped.join(sep);
+    if (!base) base = cleanPrefix || "image";
+    // Replace internal underscores with chosen separator if not "_"
+    if (sep !== "_") {
+      base = base.replace(/_/g, sep);
+    }
+    if (base.length > 140) base = base.slice(0, 140);
+
+    const num = String(idx + 1).padStart(padLen, "0");
+    let candidate = `${base}${sep}${num}`;
+    const key = `${candidate.toLowerCase()}.${item.ext.toLowerCase()}`;
+    const seen = usedCounts.get(key) || 0;
+    usedCounts.set(key, seen + 1);
+    if (seen > 0) {
+      candidate = `${candidate}${sep}${seen + 1}`;
+    }
+    result[item.path] = candidate;
+  });
+
+  return result;
+}
+
 function renderUploadSection(container: HTMLElement) {
   const activeModel = state.models.find((m) => m.id === state.settings.selected_model_id) || state.models[0];
 
-  container.innerHTML = `
+  const headerHtml = `
     <div class="page-header">
       <div>
         <h2>${esc(tr("upload_title"))}</h2>
-        <div class="muted">${esc(tr("upload_subtitle"))}</div>
+        <div class="muted">${esc(state.uploadTab === "renamer" ? tr("ren_subtitle") : tr("upload_subtitle"))}</div>
       </div>
     </div>
+    <div class="tabs" style="margin-bottom:16px;">
+      <button type="button" class="tab-btn ${state.uploadTab === "tagger" ? "active" : ""}" data-upload-tab="tagger">
+        ${esc(tr("upload_tab_tagger"))}
+      </button>
+      <button type="button" class="tab-btn ${state.uploadTab === "renamer" ? "active" : ""}" data-upload-tab="renamer">
+        ${esc(tr("upload_tab_renamer"))}
+      </button>
+    </div>
+  `;
+
+  if (state.uploadTab === "renamer") {
+    renderRenamerSubtab(container, headerHtml, activeModel);
+    return;
+  }
+
+  container.innerHTML = `
+    ${headerHtml}
 
     <div class="upload-layout">
       <!-- Left column: File drop + WD14 AI Tagger -->
@@ -3890,6 +4072,17 @@ function renderUploadSection(container: HTMLElement) {
       </div>
     </div>
   `;
+
+  // Wire sub-tabs
+  container.querySelectorAll<HTMLElement>("[data-upload-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.uploadTab as UploadTab;
+      if (next && next !== state.uploadTab) {
+        state.uploadTab = next;
+        render();
+      }
+    });
+  });
 
   // Wire dropzone & file input
   const dropzone = document.getElementById("dropzone")!;
@@ -4082,6 +4275,507 @@ function renderUploadSection(container: HTMLElement) {
       render();
     } catch {
       // ignore
+    }
+  });
+}
+
+function renderRenamerSubtab(
+  container: HTMLElement,
+  headerHtml: string,
+  activeModel: Wd14ModelInfo | undefined
+) {
+  const stems = computeRenamerStems();
+  const validItems = state.renItems.filter((it) => !it.error);
+  const selectedCount = validItems.filter((it) => state.renSelected[it.path] !== false).length;
+  const allSelected = validItems.length > 0 && selectedCount === validItems.length;
+
+  container.innerHTML = `
+    ${headerHtml}
+
+    <div class="ren-top-grid">
+      <!-- Left: Folder + WD14 Model + Analyze -->
+      <div class="card">
+        <div class="ren-folder-row">
+          <button id="btn-ren-pick-folder" type="button" class="primary" ${state.renScanning || state.renApplying ? "disabled" : ""}>
+            ${esc(tr("ren_pick_folder"))}
+          </button>
+          <div class="ren-folder-path" title="${esc(state.renFolder)}">
+            ${state.renFolder ? esc(state.renFolder) : esc(tr("ren_no_folder"))}
+          </div>
+          ${
+            state.renFolder
+              ? `<button id="btn-ren-open-folder" type="button">${esc(tr("ren_open_folder"))}</button>`
+              : ""
+          }
+        </div>
+
+        <div class="form-group">
+          <label for="sel-ren-model">${esc(tr("wd14_model_label"))}</label>
+          <select id="sel-ren-model" ${state.renScanning ? "disabled" : ""}>
+            ${state.models
+              .map(
+                (m) =>
+                  `<option value="${esc(m.id)}" ${m.id === activeModel?.id ? "selected" : ""}>
+                    ${esc(m.name)} (${m.approx_size_mb} MB) ${m.downloaded ? esc(tr("model_ready")) : esc(tr("model_to_download"))}
+                  </option>`
+              )
+              .join("")}
+          </select>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          ${
+            activeModel && !activeModel.downloaded
+              ? `<button id="btn-ren-download-model" type="button" class="primary" ${state.downloadingModelId ? "disabled" : ""}>
+                  ${state.downloadingModelId ? esc(tr("downloading")) : esc(tr("download_model", { name: activeModel.name }))}
+                </button>`
+              : state.renScanning
+                ? `<button id="btn-ren-stop" type="button" class="danger">${esc(tr("ren_stop_btn"))}</button>`
+                : `<button id="btn-ren-scan" type="button" class="primary" ${!state.renFolder || state.renApplying ? "disabled" : ""}>
+                    ${esc(tr("ren_analyze_btn"))}
+                  </button>`
+          }
+          ${
+            state.renLastApplied.length > 0 && !state.renScanning && !state.renApplying
+              ? `<button id="btn-ren-undo" type="button">${esc(tr("ren_undo_btn"))}</button>`
+              : ""
+          }
+        </div>
+
+        ${
+          state.downloadingModelId
+            ? `
+          <div style="margin-top:10px;">
+            <div class="muted" id="wd14-progress-label">${esc(tr("preparing_download"))}</div>
+            <div class="progress-bar"><div class="progress-fill" id="wd14-progress-fill" style="width:0%;"></div></div>
+          </div>
+        `
+            : ""
+        }
+
+        ${
+          state.renScanning
+            ? `
+          <div class="wm-progress-wrap" style="margin-top:12px;">
+            <div class="muted" id="ren-progress-label">
+              ${esc(tr("ren_scanning", { done: state.renScanProgress?.done ?? 0, total: state.renScanProgress?.total ?? 0 }))}
+            </div>
+            <div class="wm-progress-bar">
+              <div class="wm-progress-fill" id="ren-progress-fill" style="width:${
+                state.renScanProgress && state.renScanProgress.total > 0
+                  ? ((state.renScanProgress.done / state.renScanProgress.total) * 100).toFixed(1)
+                  : "0"
+              }%;"></div>
+            </div>
+          </div>
+        `
+            : ""
+        }
+
+        ${state.renError ? `<div class="alert error" style="margin-top:10px;">${esc(state.renError)}</div>` : ""}
+        ${state.renNotice ? `<div class="alert success" style="margin-top:10px;">${esc(state.renNotice)}</div>` : ""}
+      </div>
+
+      <!-- Right: Naming pattern & live options -->
+      <div class="card">
+        <div class="ren-options-grid">
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="sel-ren-pattern">${esc(tr("ren_pattern_label"))}</label>
+            <select id="sel-ren-pattern">
+              <option value="char_tags" ${state.renPattern === "char_tags" ? "selected" : ""}>${esc(tr("ren_pat_char_tags"))}</option>
+              <option value="char_only" ${state.renPattern === "char_only" ? "selected" : ""}>${esc(tr("ren_pat_char_only"))}</option>
+              <option value="prefix_tags" ${state.renPattern === "prefix_tags" ? "selected" : ""}>${esc(tr("ren_pat_prefix_tags"))}</option>
+              <option value="prefix_only" ${state.renPattern === "prefix_only" ? "selected" : ""}>${esc(tr("ren_pat_prefix_only"))}</option>
+              <option value="tags_only" ${state.renPattern === "tags_only" ? "selected" : ""}>${esc(tr("ren_pat_tags_only"))}</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="inp-ren-prefix">${esc(tr("ren_prefix_label"))}</label>
+            <input id="inp-ren-prefix" type="text" value="${esc(state.renPrefix)}" placeholder="${esc(tr("ren_prefix_placeholder"))}" />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="sel-ren-max-tags">${esc(tr("ren_max_tags_label"))}</label>
+            <select id="sel-ren-max-tags">
+              ${[1, 2, 3, 4, 5, 6]
+                .map((n) => `<option value="${n}" ${state.renMaxTags === n ? "selected" : ""}>${n}</option>`)
+                .join("")}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="sel-ren-sep">${esc(tr("ren_separator_label"))}</label>
+            <select id="sel-ren-sep">
+              <option value="_" ${state.renSeparator === "_" ? "selected" : ""}>Underscore (_)</option>
+              <option value="-" ${state.renSeparator === "-" ? "selected" : ""}>Hyphen (-)</option>
+              <option value=" " ${state.renSeparator === " " ? "selected" : ""}>Space ( )</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="ren-checks-row">
+          <label>
+            <input id="chk-ren-filter-generic" type="checkbox" ${state.renFilterGeneric ? "checked" : ""} />
+            <span>${esc(tr("ren_filter_generic"))}</span>
+          </label>
+          <label>
+            <input id="chk-ren-include-rating" type="checkbox" ${state.renIncludeRating ? "checked" : ""} />
+            <span>${esc(tr("ren_include_rating"))}</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Preview Table -->
+    <div class="card">
+      ${
+        state.renItems.length === 0
+          ? `<div class="muted" style="text-align:center; padding:28px 12px;">${esc(tr("ren_empty_hint"))}</div>`
+          : `
+        <div class="ren-table-toolbar">
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <label style="display:inline-flex; align-items:center; gap:6px; margin:0; cursor:pointer; font-size:13px;">
+              <input id="chk-ren-select-all" type="checkbox" ${allSelected ? "checked" : ""} />
+              <span>${esc(tr("ren_select_all"))}</span>
+            </label>
+            <span class="muted" style="font-size:12px;">
+              ${esc(tr("ren_selected_count", { selected: selectedCount, total: validItems.length }))}
+            </span>
+            <span class="muted" style="font-size:12px;">
+              · ${esc(
+                tr("ren_scanned_summary", {
+                  count: state.renItems.length,
+                  sec: (state.renScanElapsedMs / 1000).toFixed(1),
+                  cancelled: state.renScanCancelled ? " (stopped)" : "",
+                })
+              )}
+            </span>
+          </div>
+          <button id="btn-ren-apply" type="button" class="primary" ${selectedCount === 0 || state.renApplying || state.renScanning ? "disabled" : ""}>
+            ${state.renApplying ? esc(tr("ren_applying")) : esc(tr("ren_apply_btn", { count: selectedCount }))}
+          </button>
+        </div>
+
+        <div class="ren-table-wrap">
+          <table class="ren-table">
+            <thead>
+              <tr>
+                <th style="width:34px;"></th>
+                <th style="width:62px;"></th>
+                <th>${esc(tr("ren_col_orig"))}</th>
+                <th>${esc(tr("ren_col_tags"))}</th>
+                <th>${esc(tr("ren_col_new"))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${state.renItems
+                .map((item, idx) => {
+                  const checked = !item.error && state.renSelected[item.path] !== false;
+                  const stem = stems[item.path] || "";
+                  const shownGeneral = item.general_tags
+                    .filter((tag) => !state.renFilterGeneric || !RENAMER_GENERIC_TAGS.has(tag))
+                    .slice(0, 5);
+                  return `
+                    <tr class="${checked ? "" : "ren-row-unchecked"}">
+                      <td>
+                        <input type="checkbox" class="chk-ren-row" data-ren-idx="${idx}" ${checked ? "checked" : ""} ${item.error ? "disabled" : ""} />
+                      </td>
+                      <td>
+                        ${item.thumb_data_url ? `<img class="ren-thumb" src="${item.thumb_data_url}" alt="" />` : ""}
+                      </td>
+                      <td>
+                        <div class="ren-orig-name" title="${esc(item.file_name)}">${esc(item.file_name)}</div>
+                        ${item.error ? `<div style="color:#f87171; font-size:11px;">${esc(item.error)}</div>` : ""}
+                      </td>
+                      <td>
+                        <div class="ren-tags-cell">
+                          ${item.character_tags
+                            .slice(0, 2)
+                            .map((t) => `<span class="ren-tag-pill char">${esc(t)}</span>`)
+                            .join("")}
+                          ${shownGeneral
+                            .map((t) => `<span class="ren-tag-pill">${esc(t)}</span>`)
+                            .join("")}
+                        </div>
+                      </td>
+                      <td>
+                        ${
+                          item.error
+                            ? `<span class="muted">—</span>`
+                            : `<div class="ren-new-wrap">
+                                <input type="text" class="ren-new-input" data-ren-stem-idx="${idx}" value="${esc(stem)}" />
+                                <span class="ren-ext-badge">.${esc(item.ext)}</span>
+                              </div>`
+                        }
+                      </td>
+                    </tr>
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      `
+      }
+    </div>
+  `;
+
+  // Wire sub-tabs
+  container.querySelectorAll<HTMLElement>("[data-upload-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.uploadTab as UploadTab;
+      if (next && next !== state.uploadTab) {
+        state.uploadTab = next;
+        render();
+      }
+    });
+  });
+
+  document.getElementById("btn-ren-pick-folder")?.addEventListener("click", async () => {
+    try {
+      const picked = await invoke<string | null>("pick_watermark_folder");
+      if (picked) {
+        state.renFolder = picked;
+        state.renError = "";
+        state.renNotice = "";
+        state.renItems = [];
+        state.renSelected = {};
+        state.renCustomStems = {};
+        state.renLastApplied = [];
+        render();
+      }
+    } catch (err) {
+      state.renError = String(err);
+      render();
+    }
+  });
+
+  document.getElementById("btn-ren-open-folder")?.addEventListener("click", () => {
+    if (state.renFolder) {
+      invoke("open_custom_folder", { path: state.renFolder }).catch(() => {});
+    }
+  });
+
+  document.getElementById("sel-ren-model")?.addEventListener("change", async (e) => {
+    state.settings.selected_model_id = (e.target as HTMLSelectElement).value;
+    await invoke("save_settings", { settings: state.settings });
+    render();
+  });
+
+  document.getElementById("btn-ren-download-model")?.addEventListener("click", async () => {
+    if (!activeModel) return;
+    state.downloadingModelId = activeModel.id;
+    state.renError = "";
+    render();
+    try {
+      await invoke("download_wd14_model", { modelId: activeModel.id });
+      state.models = await invoke<Wd14ModelInfo[]>("list_wd14_models");
+    } catch (err) {
+      state.renError = String(err);
+    } finally {
+      state.downloadingModelId = null;
+      render();
+    }
+  });
+
+  document.getElementById("btn-ren-scan")?.addEventListener("click", async () => {
+    if (!state.renFolder || !activeModel) return;
+    state.renScanning = true;
+    state.renScanProgress = { done: 0, total: 0, current_file: "" };
+    state.renError = "";
+    state.renNotice = "";
+    state.renCustomStems = {};
+    render();
+    try {
+      const res = await invoke<RenamerScanResult>("scan_folder_wd14", {
+        folder: state.renFolder,
+        modelId: activeModel.id,
+        generalThreshold: state.settings.general_threshold,
+        characterThreshold: state.settings.character_threshold,
+      });
+      state.renItems = res.items;
+      state.renScanElapsedMs = res.elapsed_ms;
+      state.renScanCancelled = res.cancelled;
+      state.renSelected = {};
+      for (const it of res.items) {
+        state.renSelected[it.path] = !it.error;
+      }
+    } catch (err) {
+      state.renError = String(err);
+    } finally {
+      state.renScanning = false;
+      render();
+    }
+  });
+
+  document.getElementById("btn-ren-stop")?.addEventListener("click", () => {
+    invoke("cancel_renamer_scan").catch(() => {});
+  });
+
+  // Live naming options
+  document.getElementById("sel-ren-pattern")?.addEventListener("change", (e) => {
+    state.renPattern = (e.target as HTMLSelectElement).value as RenamerPattern;
+    render();
+  });
+  const prefixInput = document.getElementById("inp-ren-prefix") as HTMLInputElement | null;
+  prefixInput?.addEventListener("input", () => {
+    state.renPrefix = prefixInput.value;
+    // Live-update preview inputs in-place without losing focus on prefixInput
+    const updated = computeRenamerStems();
+    container.querySelectorAll<HTMLInputElement>("[data-ren-stem-idx]").forEach((inp) => {
+      const idx = Number(inp.dataset.renStemIdx);
+      const it = state.renItems[idx];
+      if (it && state.renCustomStems[it.path] === undefined) {
+        inp.value = updated[it.path] || "";
+      }
+    });
+  });
+  document.getElementById("sel-ren-max-tags")?.addEventListener("change", (e) => {
+    state.renMaxTags = Number((e.target as HTMLSelectElement).value) || 3;
+    render();
+  });
+  document.getElementById("sel-ren-sep")?.addEventListener("change", (e) => {
+    state.renSeparator = (e.target as HTMLSelectElement).value as "_" | "-" | " ";
+    render();
+  });
+  document.getElementById("chk-ren-filter-generic")?.addEventListener("change", (e) => {
+    state.renFilterGeneric = (e.target as HTMLInputElement).checked;
+    render();
+  });
+  document.getElementById("chk-ren-include-rating")?.addEventListener("change", (e) => {
+    state.renIncludeRating = (e.target as HTMLInputElement).checked;
+    render();
+  });
+
+  document.getElementById("chk-ren-select-all")?.addEventListener("change", (e) => {
+    const checked = (e.target as HTMLInputElement).checked;
+    for (const it of state.renItems) {
+      if (!it.error) state.renSelected[it.path] = checked;
+    }
+    render();
+  });
+
+  container.querySelectorAll<HTMLInputElement>(".chk-ren-row").forEach((chk) => {
+    chk.addEventListener("change", () => {
+      const idx = Number(chk.dataset.renIdx);
+      const it = state.renItems[idx];
+      if (it) {
+        state.renSelected[it.path] = chk.checked;
+        render();
+      }
+    });
+  });
+
+  container.querySelectorAll<HTMLInputElement>("[data-ren-stem-idx]").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      const idx = Number(inp.dataset.renStemIdx);
+      const it = state.renItems[idx];
+      if (it) {
+        const val = inp.value;
+        if (val.trim().length === 0) {
+          delete state.renCustomStems[it.path];
+        } else {
+          state.renCustomStems[it.path] = val;
+        }
+      }
+    });
+  });
+
+  document.getElementById("btn-ren-apply")?.addEventListener("click", async () => {
+    const latestStems = computeRenamerStems();
+    const pairs: RenamePair[] = [];
+    for (const it of state.renItems) {
+      if (it.error || state.renSelected[it.path] === false) continue;
+      const stem = (latestStems[it.path] || "").trim();
+      if (!stem) continue;
+      pairs.push({
+        old_path: it.path,
+        new_name: `${stem}.${it.ext}`,
+      });
+    }
+    if (pairs.length === 0) return;
+
+    state.renApplying = true;
+    state.renError = "";
+    state.renNotice = "";
+    render();
+    try {
+      const res = await invoke<RenameBatchResult>("apply_rename_batch", { pairs });
+      if (res.applied.length > 0) {
+        state.renLastApplied = res.applied;
+        const mapNew = new Map<string, string>();
+        for (const a of res.applied) mapNew.set(a.old_path, a.new_path);
+        const nextSelected: Record<string, boolean> = {};
+        const nextCustom: Record<string, string> = {};
+        for (const it of state.renItems) {
+          const newPath = mapNew.get(it.path);
+          const wasSel = state.renSelected[it.path] !== false;
+          if (newPath) {
+            const parts = newPath.split(/[\\/]/);
+            it.path = newPath;
+            it.file_name = parts[parts.length - 1] || it.file_name;
+          }
+          nextSelected[it.path] = wasSel;
+        }
+        state.renSelected = nextSelected;
+        state.renCustomStems = nextCustom;
+      }
+      const skippedTxt = res.skipped > 0 ? ` (${res.skipped} unchanged)` : "";
+      const failedTxt = res.failed > 0 ? `, ${res.failed} failed` : "";
+      state.renNotice = tr("ren_done_notice", {
+        renamed: res.renamed,
+        skipped: skippedTxt,
+        failed: failedTxt,
+      });
+      if (res.errors.length > 0) {
+        state.renError = res.errors.slice(0, 3).join(" · ");
+      }
+    } catch (err) {
+      state.renError = String(err);
+    } finally {
+      state.renApplying = false;
+      render();
+    }
+  });
+
+  document.getElementById("btn-ren-undo")?.addEventListener("click", async () => {
+    if (state.renLastApplied.length === 0) return;
+    const undoPairs: RenamePair[] = state.renLastApplied.map((a) => {
+      const parts = a.old_path.split(/[\\/]/);
+      return {
+        old_path: a.new_path,
+        new_name: parts[parts.length - 1] || "",
+      };
+    });
+    state.renApplying = true;
+    state.renError = "";
+    state.renNotice = "";
+    render();
+    try {
+      const res = await invoke<RenameBatchResult>("apply_rename_batch", { pairs: undoPairs });
+      const mapRestored = new Map<string, string>();
+      for (const a of res.applied) mapRestored.set(a.old_path, a.new_path);
+      const nextSelected: Record<string, boolean> = {};
+      for (const it of state.renItems) {
+        const restored = mapRestored.get(it.path);
+        const wasSel = state.renSelected[it.path] !== false;
+        if (restored) {
+          const parts = restored.split(/[\\/]/);
+          it.path = restored;
+          it.file_name = parts[parts.length - 1] || it.file_name;
+        }
+        nextSelected[it.path] = wasSel;
+      }
+      state.renSelected = nextSelected;
+      state.renCustomStems = {};
+      state.renLastApplied = [];
+      state.renNotice = tr("ren_undo_notice", { renamed: res.renamed });
+      if (res.errors.length > 0) {
+        state.renError = res.errors.slice(0, 3).join(" · ");
+      }
+    } catch (err) {
+      state.renError = String(err);
+    } finally {
+      state.renApplying = false;
+      render();
     }
   });
 }

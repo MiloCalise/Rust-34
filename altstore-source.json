@@ -17,10 +17,10 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.2.0",
+          "version": "0.2.1",
           "date": "2026-12-22",
-          "localizedDescription": "Major v0.2.0 update: Multi-Booru source switcher (Rule34, Danbooru, Safebooru, Gelbooru) with source-aware Collections & Downloads, Safe rating filter, and instant color-coded post tags.",
-          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.2.0/Rust-34_v0.2.0_ios_unsigned.ipa",
+          "localizedDescription": "v0.2.1: Added Desktop WD14 AI Batch Renamer sub-tab inside Upload & WD14 (local folder scan, smart tag-based naming patterns, live preview & 1-click Undo).",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.2.1/Rust-34_v0.2.1_ios_unsigned.ipa",
           "size": 12000000,
           "minOSVersion": "15.0"
         }

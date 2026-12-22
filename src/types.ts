@@ -136,3 +136,45 @@ export interface WatermarkResult {
   output_dir: string;
   elapsed_ms: number;
 }
+
+export interface RenamerScanItem {
+  path: string;
+  file_name: string;
+  ext: string;
+  thumb_data_url: string;
+  character_tags: string[];
+  general_tags: string[];
+  rating: string;
+  error: string | null;
+}
+
+export interface RenamerScanProgress {
+  done: number;
+  total: number;
+  current_file: string;
+}
+
+export interface RenamerScanResult {
+  folder: string;
+  items: RenamerScanItem[];
+  cancelled: boolean;
+  elapsed_ms: number;
+}
+
+export interface RenamePair {
+  old_path: string;
+  new_name: string;
+}
+
+export interface RenameAppliedPair {
+  old_path: string;
+  new_path: string;
+}
+
+export interface RenameBatchResult {
+  renamed: number;
+  skipped: number;
+  failed: number;
+  errors: string[];
+  applied: RenameAppliedPair[];
+}
