@@ -36,8 +36,9 @@ type WatermarkPosition =
   | "bottom-center"
   | "bottom-right";
 type AccountTab = "overview" | "my-posts" | "favorites" | "settings";
+type BooruSource = "rule34" | "danbooru" | "safebooru" | "gelbooru";
 type MediaFilter = "all" | "image" | "gif" | "video";
-type RatingFilter = "all" | "questionable" | "explicit";
+type RatingFilter = "all" | "safe" | "questionable" | "explicit";
 type SortFilter = "recent" | "score_desc" | "score_asc";
 type AiFilter = "on" | "off" | "only";
 
@@ -63,6 +64,7 @@ interface AppState {
   loadingGrid: boolean;
   gridError: string;
   // Posts explorer (Phase 2)
+  postsSource: BooruSource;
   postsQuery: string;
   postsMediaFilter: MediaFilter;
   postsRatingFilter: RatingFilter;
@@ -158,6 +160,7 @@ const state: AppState = {
   favorites: [],
   loadingGrid: false,
   gridError: "",
+  postsSource: "rule34",
   postsQuery: "",
   postsMediaFilter: "all",
   postsRatingFilter: "all",
@@ -314,17 +317,40 @@ function tagTypeCssClass(ty: number): string {
   }
 }
 
-function renderColoredTagChipsHtml(rawTags: string): string {
-  const unique = Array.from(new Set(rawTags.split(/\s+/).filter(Boolean)));
+function samePost(a: R34Post, b: R34Post): boolean {
+  return a.id === b.id && (a.booru || "rule34") === (b.booru || "rule34");
+}
+
+function renderColoredTagChipsHtml(post: R34Post): string {
+  const unique = Array.from(new Set(post.tags.split(/\s+/).filter(Boolean)));
+  const hasExactCats = Boolean(
+    post.artist_tags || post.copyright_tags || post.character_tags || post.meta_tags
+  );
+  const artistSet = hasExactCats ? new Set((post.artist_tags || "").split(/\s+/).filter(Boolean)) : null;
+  const copySet = hasExactCats ? new Set((post.copyright_tags || "").split(/\s+/).filter(Boolean)) : null;
+  const charSet = hasExactCats ? new Set((post.character_tags || "").split(/\s+/).filter(Boolean)) : null;
+  const metaSet = hasExactCats ? new Set((post.meta_tags || "").split(/\s+/).filter(Boolean)) : null;
+
+  const getCat = (tag: string): number => {
+    if (hasExactCats) {
+      if (artistSet?.has(tag)) return 1;
+      if (copySet?.has(tag)) return 3;
+      if (charSet?.has(tag)) return 4;
+      if (metaSet?.has(tag)) return 5;
+      return 0;
+    }
+    return classifyTagLocal(tag);
+  };
+
   unique.sort((a, b) => {
-    const ra = tagTypeSortRank(classifyTagLocal(a));
-    const rb = tagTypeSortRank(classifyTagLocal(b));
+    const ra = tagTypeSortRank(getCat(a));
+    const rb = tagTypeSortRank(getCat(b));
     if (ra !== rb) return ra - rb;
     return a.localeCompare(b);
   });
   return unique
     .map((tag) => {
-      const cls = tagTypeCssClass(classifyTagLocal(tag));
+      const cls = tagTypeCssClass(getCat(tag));
       return `<span class="chip ${cls}" data-search-tag="${esc(tag)}">${esc(tag)}</span>`;
     })
     .join("");
@@ -712,6 +738,9 @@ async function initViewerWindow() {
     return filtered;
   };
 
+  const activeViewerSource = (): string =>
+    state.previewList[state.previewIndex]?.booru || state.previewList[0]?.booru || "rule34";
+
   const loadNextSequentialPage = (): Promise<boolean> => {
     if (!hasMoreSeqPages) return Promise.resolve(false);
     if (seqPageLoading) return seqPageLoading;
@@ -719,10 +748,12 @@ async function initViewerWindow() {
     seqPageLoading = (async () => {
       try {
         const nextPage = viewerPage + 1;
+        const src = activeViewerSource();
         const raw = await invoke<R34Post[]>("search_posts", {
           tags: viewerQuery,
           page: nextPage,
           limit: viewerLimit || 60,
+          source: src,
         });
         if (!raw.length) {
           hasMoreSeqPages = false;
@@ -763,7 +794,10 @@ async function initViewerWindow() {
   const ensureTotalCount = async (): Promise<number> => {
     if (totalCatalogCount !== null) return totalCatalogCount;
     try {
-      const count = await invoke<number>("count_posts", { tags: viewerQuery });
+      const count = await invoke<number>("count_posts", {
+        tags: viewerQuery,
+        source: activeViewerSource(),
+      });
       totalCatalogCount = count;
       return count;
     } catch {
@@ -782,6 +816,7 @@ async function initViewerWindow() {
         totalCount: total,
         mediaFilter: viewerMediaFilter,
         excludeIds: exclude,
+        source: activeViewerSource(),
       });
     } catch {
       return null;
@@ -1034,7 +1069,7 @@ async function initViewerWindow() {
     const hasPrev = state.previewIndex > 0;
     const hasNext = state.previewIndex < state.previewList.length - 1 || (!collectionMode && hasMoreSeqPages);
     const canAuto = autoPlay || (collectionMode ? state.previewList.length > 1 : autoRandom ? state.previewList.length > 0 : hasNext);
-    const savedColCount = viewerCollections.filter((c) => c.posts.some((p) => p.id === post.id)).length;
+    const savedColCount = viewerCollections.filter((c) => c.posts.some((p) => samePost(p, post))).length;
 
     appEl.innerHTML = `
       <div class="viewer-shell">
@@ -1149,7 +1184,7 @@ async function initViewerWindow() {
                       viewerCollections.length
                         ? viewerCollections
                             .map((col) => {
-                              const has = col.posts.some((p) => p.id === post.id);
+                              const has = col.posts.some((p) => samePost(p, post));
                               return `
                                 <button type="button" class="col-popover-item ${has ? "active" : ""}" data-toggle-col="${esc(col.id)}">
                                   <span class="col-check">${has ? "✓" : ""}</span>
@@ -1204,7 +1239,7 @@ async function initViewerWindow() {
 
         <div class="muted" style="margin-bottom:6px;">${esc(tr("click_tag_hint"))}</div>
         <div class="tag-chips" id="viewer-tag-chips" data-post-id="${post.id}">
-          ${renderColoredTagChipsHtml(post.tags)}
+          ${renderColoredTagChipsHtml(post)}
         </div>
       </div>
     `;
@@ -1355,6 +1390,7 @@ async function initViewerWindow() {
         const savedPath = await invoke<string>("download_post_media", {
           fileUrl: post.file_url || post.sample_url,
           postId: post.id,
+          booru: post.booru || "rule34",
         });
         state.downloadStatusMsg = tr("saved_to", { path: savedPath });
       } catch (err) {
@@ -1894,10 +1930,11 @@ async function loadPosts(resetPage = false) {
       tags: query,
       page: state.postsPage,
       limit: state.postsLimit,
+      source: state.postsSource,
     });
     const countPromise =
       resetPage || state.postsTotalCount === null
-        ? invoke<number>("count_posts", { tags: query }).catch(() => null)
+        ? invoke<number>("count_posts", { tags: query, source: state.postsSource }).catch(() => null)
         : Promise.resolve(state.postsTotalCount);
     const [posts, totalCount] = await Promise.all([postsPromise, countPromise]);
     if (reqId !== postsRequestSeq) return;
@@ -2751,6 +2788,30 @@ function renderAppSettingsSection(container: HTMLElement) {
         }
         <p class="muted">${esc(tr("about_desc"))}</p>
       </div>
+
+      <div class="card settings-card">
+        <h3>${esc(tr("booru_keys_title"))}</h3>
+        <p class="muted" style="font-size:12px;">${esc(tr("booru_keys_desc"))}</p>
+        <div class="field-group" style="margin-top:8px;">
+          <label for="inp-gel-uid">Gelbooru User ID</label>
+          <input id="inp-gel-uid" type="text" value="${esc(state.settings.gelbooru_user_id || "")}" placeholder="e.g. 123456" autocomplete="off" />
+        </div>
+        <div class="field-group">
+          <label for="inp-gel-key">Gelbooru API Key (or paste &amp;api_key=...&amp;user_id=...)</label>
+          <input id="inp-gel-key" type="password" value="${esc(state.settings.gelbooru_api_key || "")}" placeholder="Gelbooru API key" autocomplete="off" />
+        </div>
+        <div class="field-group" style="margin-top:8px;">
+          <label for="inp-dan-user">Danbooru Username (optional)</label>
+          <input id="inp-dan-user" type="text" value="${esc(state.settings.danbooru_username || "")}" placeholder="Danbooru login" autocomplete="off" />
+        </div>
+        <div class="field-group">
+          <label for="inp-dan-key">Danbooru API Key (optional)</label>
+          <input id="inp-dan-key" type="password" value="${esc(state.settings.danbooru_api_key || "")}" placeholder="Danbooru API key" autocomplete="off" />
+        </div>
+        <div style="margin-top:10px;">
+          <button id="btn-save-booru-keys" class="primary" type="button">${esc(tr("save_settings"))}</button>
+        </div>
+      </div>
     </div>
   `;
 
@@ -2787,6 +2848,28 @@ function renderAppSettingsSection(container: HTMLElement) {
   });
   document.getElementById("btn-open-update-popup")?.addEventListener("click", () => {
     state.showUpdateModal = true;
+    render();
+  });
+  document.getElementById("btn-save-booru-keys")?.addEventListener("click", async () => {
+    let gelUid = (document.getElementById("inp-gel-uid") as HTMLInputElement | null)?.value.trim() || "";
+    let gelKey = (document.getElementById("inp-gel-key") as HTMLInputElement | null)?.value.trim() || "";
+    if (gelKey.includes("api_key=") || gelKey.includes("user_id=")) {
+      const mKey = gelKey.match(/api_key=([^&\s]+)/);
+      const mUid = gelKey.match(/user_id=([^&\s]+)/);
+      if (mKey) gelKey = decodeURIComponent(mKey[1]);
+      if (mUid && !gelUid) gelUid = decodeURIComponent(mUid[1]);
+    }
+    const danUser = (document.getElementById("inp-dan-user") as HTMLInputElement | null)?.value.trim() || "";
+    const danKey = (document.getElementById("inp-dan-key") as HTMLInputElement | null)?.value.trim() || "";
+    state.settings = {
+      ...state.settings,
+      gelbooru_user_id: gelUid,
+      gelbooru_api_key: gelKey,
+      danbooru_username: danUser,
+      danbooru_api_key: danKey,
+    };
+    await invoke("save_settings", { settings: state.settings }).catch(() => {});
+    state.settingsNotice = tr("booru_keys_saved");
     render();
   });
   document.getElementById("btn-copy-diag")?.addEventListener("click", async () => {
@@ -2833,9 +2916,10 @@ function prefetchGlobalRandom(): Promise<R34Post | null> {
       const total = state.homeTotalPosts && state.homeTotalPosts > 0 ? state.homeTotalPosts : 16900000;
       const post = await invoke<R34Post>("get_random_post", {
         tags: "",
-        totalCount: total,
+        totalCount: state.postsSource === "rule34" ? total : 0,
         mediaFilter: "all",
         excludeIds: [],
+        source: state.postsSource,
       });
       prefetchedGlobalRandom = post;
       if (!isVideoUrl(post.file_url)) {
@@ -2935,6 +3019,16 @@ function renderPostsSection(container: HTMLElement) {
 
     <div class="filters-bar">
       <div class="filter-group">
+        <label for="flt-source">${esc(tr("source_label_filter"))}</label>
+        <select id="flt-source">
+          <option value="rule34" ${state.postsSource === "rule34" ? "selected" : ""}>Rule34</option>
+          <option value="danbooru" ${state.postsSource === "danbooru" ? "selected" : ""}>Danbooru</option>
+          <option value="safebooru" ${state.postsSource === "safebooru" ? "selected" : ""}>Safebooru</option>
+          <option value="gelbooru" ${state.postsSource === "gelbooru" ? "selected" : ""}>Gelbooru</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
         <label for="flt-media">${esc(tr("media"))}</label>
         <select id="flt-media">
           <option value="all" ${state.postsMediaFilter === "all" ? "selected" : ""}>${esc(tr("media_all"))}</option>
@@ -2948,6 +3042,7 @@ function renderPostsSection(container: HTMLElement) {
         <label for="flt-rating">${esc(tr("rating"))}</label>
         <select id="flt-rating">
           <option value="all" ${state.postsRatingFilter === "all" ? "selected" : ""}>${esc(tr("rating_all"))}</option>
+          <option value="safe" ${state.postsRatingFilter === "safe" ? "selected" : ""}>Safe (s)</option>
           <option value="questionable" ${state.postsRatingFilter === "questionable" ? "selected" : ""}>Questionable (q)</option>
           <option value="explicit" ${state.postsRatingFilter === "explicit" ? "selected" : ""}>Explicit (e)</option>
         </select>
@@ -2986,15 +3081,19 @@ function renderPostsSection(container: HTMLElement) {
     <div class="pagination">
       ${(() => {
         const cur = state.postsPage; // 0-indexed
-        const maxApiPages = state.postsLimit > 100 ? 1000 : 2001;
+        const effectiveLimit =
+          state.postsSource === "safebooru" || state.postsSource === "gelbooru"
+            ? Math.min(state.postsLimit, 100)
+            : state.postsLimit;
+        const maxApiPages = effectiveLimit > 100 ? 1000 : 2001;
         const totalPages =
           state.postsTotalCount !== null
-            ? Math.max(1, Math.min(Math.ceil(state.postsTotalCount / state.postsLimit), maxApiPages))
+            ? Math.max(1, Math.min(Math.ceil(state.postsTotalCount / effectiveLimit), maxApiPages))
             : null;
         const lastIdx = totalPages !== null ? totalPages - 1 : null;
         const canNext =
           !state.loadingPosts &&
-          (lastIdx !== null ? cur < lastIdx : state.posts.length >= state.postsLimit);
+          (lastIdx !== null ? cur < lastIdx : state.posts.length >= effectiveLimit);
 
         // Build page buttons: always include 0 (Page 1), neighbors around cur, and lastIdx (Last page)
         const pages = new Set<number>([0, cur]);
@@ -3110,7 +3209,10 @@ function renderPostsSection(container: HTMLElement) {
 
     autocompleteTimer = window.setTimeout(async () => {
       try {
-        const items = await invoke<TagSuggestion[]>("autocomplete_tags", { query: queryToken });
+        const items = await invoke<TagSuggestion[]>("autocomplete_tags", {
+          query: queryToken,
+          source: state.postsSource,
+        });
         if (!items.length) {
           acList.style.display = "none";
           return;
@@ -3183,6 +3285,11 @@ function renderPostsSection(container: HTMLElement) {
     loadPosts(true);
   });
 
+  document.getElementById("flt-source")?.addEventListener("change", (e) => {
+    state.postsSource = (e.target as HTMLSelectElement).value as BooruSource;
+    prefetchedGlobalRandom = null;
+    loadPosts(true);
+  });
   document.getElementById("flt-media")?.addEventListener("change", (e) => {
     state.postsMediaFilter = (e.target as HTMLSelectElement).value as MediaFilter;
     loadPosts(true);
@@ -3385,7 +3492,7 @@ function renderPostsGrid(
             : isGifUrl(post.file_url)
               ? "GIF"
               : "";
-          const isSaved = state.collections.some((c) => c.posts.some((p) => p.id === post.id));
+          const isSaved = state.collections.some((c) => c.posts.some((p) => samePost(p, post)));
           return `
             <div class="post-card" data-post-idx="${idx}">
               <div class="post-thumb-wrap">
@@ -3468,7 +3575,7 @@ function openGridCollectionPopover(post: R34Post, anchor: HTMLElement) {
           state.collections.length
             ? state.collections
                 .map((col) => {
-                  const has = col.posts.some((p) => p.id === post.id);
+                  const has = col.posts.some((p) => samePost(p, post));
                   return `
                     <button type="button" class="col-popover-item ${has ? "active" : ""}" data-gcol-id="${esc(col.id)}">
                       <span class="col-check">${has ? "✓" : ""}</span>
@@ -4526,7 +4633,7 @@ function renderPreviewModal(post: R34Post): string {
   const hasPrev = state.previewIndex > 0 || (state.previewCollectionMode && state.previewList.length > 1);
   const hasNext = state.previewIndex < state.previewList.length - 1 || (state.previewCollectionMode && state.previewList.length > 1);
   const canAuto = state.previewList.length > 1;
-  const savedColCount = state.collections.filter((c) => c.posts.some((p) => p.id === post.id)).length;
+  const savedColCount = state.collections.filter((c) => c.posts.some((p) => samePost(p, post))).length;
 
   return `
     <div class="modal-backdrop" id="modal-backdrop">
@@ -4626,7 +4733,7 @@ function renderPreviewModal(post: R34Post): string {
                       state.collections.length
                         ? state.collections
                             .map((col) => {
-                              const has = col.posts.some((p) => p.id === post.id);
+                              const has = col.posts.some((p) => samePost(p, post));
                               return `
                                 <button type="button" class="col-popover-item ${has ? "active" : ""}" data-modal-toggle-col="${esc(col.id)}">
                                   <span class="col-check">${has ? "✓" : ""}</span>
@@ -4701,7 +4808,7 @@ function renderPreviewModal(post: R34Post): string {
 
         <div class="muted" style="margin-bottom:6px;">${esc(tr("click_tag_hint"))}</div>
         <div class="tag-chips" id="modal-tag-chips" data-post-id="${post.id}">
-          ${renderColoredTagChipsHtml(post.tags)}
+          ${renderColoredTagChipsHtml(post)}
         </div>
       </div>
     </div>
@@ -4878,6 +4985,7 @@ function wirePreviewModal(post: R34Post) {
       const savedPath = await invoke<string>("download_post_media", {
         fileUrl: post.file_url || post.sample_url,
         postId: post.id,
+        booru: post.booru || "rule34",
       });
       state.downloadStatusMsg = tr("saved_to", { path: savedPath });
     } catch (err) {

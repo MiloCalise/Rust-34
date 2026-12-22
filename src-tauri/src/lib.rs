@@ -66,6 +66,9 @@ fn parse_semver(v: &str) -> (u32, u32, u32) {
 
 fn open_url_in_browser(app: &AppHandle, url: &str) -> Result<(), String> {
     let allowed = url.starts_with("https://rule34.xxx/")
+        || url.starts_with("https://danbooru.donmai.us/")
+        || url.starts_with("https://safebooru.org/")
+        || url.starts_with("https://gelbooru.com/")
         || url == BUG_REPORT_URL
         || url == DONATE_URL
         || url.starts_with(RELEASES_PAGE_PREFIX);
@@ -441,18 +444,30 @@ async fn search_posts(
     tags: String,
     page: u32,
     limit: u32,
+    source: Option<String>,
 ) -> Result<Vec<R34Post>, String> {
     let creds = state.require_creds()?;
+    let settings = storage::load_settings(&state.app_data_dir);
+    let src = source.unwrap_or_else(|| "rule34".to_string());
     state
         .client
-        .fetch_posts_by_tags(&creds, &tags, page, limit)
+        .fetch_posts_by_source(&src, &creds, &settings, &tags, page, limit)
         .await
 }
 
 #[tauri::command]
-async fn count_posts(state: State<'_, AppState>, tags: String) -> Result<u32, String> {
+async fn count_posts(
+    state: State<'_, AppState>,
+    tags: String,
+    source: Option<String>,
+) -> Result<u32, String> {
     let creds = state.require_creds()?;
-    state.client.count_posts_by_tags(&creds, &tags).await
+    let settings = storage::load_settings(&state.app_data_dir);
+    let src = source.unwrap_or_else(|| "rule34".to_string());
+    state
+        .client
+        .count_posts_by_source(&src, &creds, &settings, &tags)
+        .await
 }
 
 #[tauri::command]
@@ -462,13 +477,17 @@ async fn get_random_post(
     total_count: u32,
     media_filter: String,
     exclude_ids: Vec<u64>,
+    source: Option<String>,
 ) -> Result<R34Post, String> {
     let creds = state.require_creds()?;
     let settings = storage::load_settings(&state.app_data_dir);
+    let src = source.unwrap_or_else(|| "rule34".to_string());
     state
         .client
-        .fetch_random_post(
+        .fetch_random_post_by_source(
+            &src,
             &creds,
+            &settings,
             &tags,
             total_count,
             &media_filter,
@@ -483,10 +502,12 @@ async fn download_post_media(
     state: State<'_, AppState>,
     file_url: String,
     post_id: u64,
+    booru: Option<String>,
 ) -> Result<String, String> {
+    let src = booru.unwrap_or_else(|| "rule34".to_string());
     state
         .client
-        .download_media_to_dir(&file_url, post_id, &state.download_dir)
+        .download_media_to_dir(&file_url, post_id, &src, &state.download_dir)
         .await
 }
 
@@ -542,7 +563,7 @@ async fn download_collection_media(
                 } else {
                     p.sample_url
                 };
-                match client.download_media_if_missing(&url, p.id, &dir).await {
+                match client.download_media_if_missing(&url, p.id, &p.booru, &dir).await {
                     Ok(true) => {}
                     Ok(false) => {
                         skipped.fetch_add(1, Ordering::Relaxed);
@@ -581,8 +602,10 @@ async fn download_collection_media(
 async fn autocomplete_tags(
     state: State<'_, AppState>,
     query: String,
+    source: Option<String>,
 ) -> Result<Vec<TagSuggestion>, String> {
-    state.client.autocomplete_tags(&query).await
+    let src = source.unwrap_or_else(|| "rule34".to_string());
+    state.client.autocomplete_tags_by_source(&src, &query).await
 }
 
 #[tauri::command]
@@ -682,7 +705,11 @@ async fn toggle_post_in_collection(
     let creds = state.require_creds()?;
     let mut cols = storage::load_collections(&state.app_data_dir, &creds.user_id);
     if let Some(col) = cols.iter_mut().find(|c| c.id == collection_id) {
-        if let Some(pos) = col.posts.iter().position(|p| p.id == post.id) {
+        if let Some(pos) = col
+            .posts
+            .iter()
+            .position(|p| p.id == post.id && p.booru == post.booru)
+        {
             col.posts.remove(pos);
         } else {
             col.posts.insert(0, post);

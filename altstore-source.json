@@ -17,10 +17,10 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "0.1.12",
-          "date": "2026-12-21",
-          "localizedDescription": "Instant 100% local Rule34-style color-coded & ordered post tags (Characters, Meta, General) across Desktop and Mobile with zero extra API calls.",
-          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.1.12/Rust-34_v0.1.12_ios_unsigned.ipa",
+          "version": "0.2.0",
+          "date": "2026-12-22",
+          "localizedDescription": "Major v0.2.0 update: Multi-Booru source switcher (Rule34, Danbooru, Safebooru, Gelbooru) with source-aware Collections & Downloads, Safe rating filter, and instant color-coded post tags.",
+          "downloadURL": "https://github.com/MiloCalise/Rust-34/releases/download/v0.2.0/Rust-34_v0.2.0_ios_unsigned.ipa",
           "size": 12000000,
           "minOSVersion": "15.0"
         }

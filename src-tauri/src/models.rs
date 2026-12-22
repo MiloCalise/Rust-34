@@ -25,12 +25,25 @@ pub struct AccountProfile {
     pub account_level: String,
 }
 
+fn default_booru() -> String {
+    "rule34".to_string()
+}
+
+fn de_null_i64<'de, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<i64>::deserialize(deserializer)?.unwrap_or(0))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct R34Post {
     pub id: u64,
+    #[serde(default = "default_booru")]
+    pub booru: String,
     #[serde(default)]
     pub hash: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_i64")]
     pub score: i64,
     #[serde(default)]
     pub rating: String,
@@ -38,6 +51,14 @@ pub struct R34Post {
     pub owner: String,
     #[serde(default)]
     pub tags: String,
+    #[serde(default)]
+    pub artist_tags: String,
+    #[serde(default)]
+    pub copyright_tags: String,
+    #[serde(default)]
+    pub character_tags: String,
+    #[serde(default)]
+    pub meta_tags: String,
     #[serde(default)]
     pub file_url: String,
     #[serde(default)]
@@ -50,7 +71,7 @@ pub struct R34Post {
     pub height: u32,
     #[serde(default)]
     pub source: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_null_i64")]
     pub change: i64,
 }
 
@@ -90,6 +111,14 @@ pub struct LocalSettings {
     pub recent_searches: Vec<String>,
     #[serde(default)]
     pub pinned_tags: Vec<String>,
+    #[serde(default)]
+    pub gelbooru_user_id: String,
+    #[serde(default)]
+    pub gelbooru_api_key: String,
+    #[serde(default)]
+    pub danbooru_username: String,
+    #[serde(default)]
+    pub danbooru_api_key: String,
 }
 
 impl Default for LocalSettings {
@@ -104,6 +133,10 @@ impl Default for LocalSettings {
             accent_color: default_accent_color(),
             recent_searches: vec![],
             pinned_tags: vec![],
+            gelbooru_user_id: String::new(),
+            gelbooru_api_key: String::new(),
+            danbooru_username: String::new(),
+            danbooru_api_key: String::new(),
         }
     }
 }

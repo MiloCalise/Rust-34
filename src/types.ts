@@ -22,11 +22,16 @@ export interface AccountProfile {
 
 export interface R34Post {
   id: number;
+  booru?: string;
   hash: string;
   score: number;
   rating: string;
   owner: string;
   tags: string;
+  artist_tags?: string;
+  copyright_tags?: string;
+  character_tags?: string;
+  meta_tags?: string;
   file_url: string;
   sample_url: string;
   preview_url: string;
@@ -52,6 +57,10 @@ export interface LocalSettings {
   accent_color: string;
   recent_searches?: string[];
   pinned_tags?: string[];
+  gelbooru_user_id?: string;
+  gelbooru_api_key?: string;
+  danbooru_username?: string;
+  danbooru_api_key?: string;
 }
 
 export interface Wd14ModelInfo {

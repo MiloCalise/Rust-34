@@ -45,18 +45,21 @@
 - Centered tag search bar with live `rule34.xxx` autocomplete + quick links.
 - Real-time total post counter with **10 custom animated chibi waifu sprites** (varied poses, zero duplicates, click to rotate roster, responsive scaling on mobile).
 
-### Posts Explorer
-- **Multi-tag search with live autocomplete** from `api.rule34.xxx` (including `-tag` exclusions).
+### Posts Explorer (Multi-Booru)
+- **Multi-Source switcher**: browse **Rule34** *(default)*, **Danbooru** *(0% AI, exact official tag categories, works without an API key)*, **Safebooru** *(100% SFW, no API key needed)*, and **Gelbooru** *(optional API key in Settings)* with unified filters, autocomplete, Random, Collections, and Downloads.
+- **Multi-tag search with live autocomplete** per active source (including `-tag` exclusions).
 - **Recent Searches & Pinned Tags**: pin your favorite tags (`★`) for 1-click access right below the search bar.
-- **Instant Global Random**: 1-click `Random` button using fast `O(1)` ID sampling across the entire ~17M post catalog with background prefetching & image preloading.
+- **Instant Global Random**: 1-click `Random` button using fast `O(1)` ID sampling across the entire catalog with background prefetching & image preloading.
 - **Quick SFW Blur Mode (Boss Key)**: eye icon in Posts, Collections & Viewer — or press **`B`** — to instantly blur all thumbnails and media across windows.
-- **Quick Save-to-Collection (`☆` / `★`)**: add or remove any post directly from the search grid without opening it or losing your scroll position.
+- **Quick Save-to-Collection (`☆` / `★`)**: add or remove any post from any source directly from the search grid without opening it or losing your scroll position.
 - **Fast filters**:
+  - **Source**: `Rule34`, `Danbooru`, `Safebooru`, `Gelbooru`
   - **Media**: `All`, `Images`, `GIF`, `Videos` (native hardware-accelerated MP4/WebM playback)
-  - **Rating**: `All`, `Questionable (q)`, `Explicit (e)`
+  - **Rating**: `All`, `Safe (s)`, `Questionable (q)`, `Explicit (e)`
   - **Sort**: `Newest`, `Highest Score`, `Lowest Score`
   - **Per page**: `60`, `120`, or `200` posts (automatic concurrent paging in Rust)
   - **AI filter**: `All`, `Off` (`-ai_generated`), or `AI Only` (`ai_generated`)
+- **Color-coded & ordered post tags**: instant 0ms tag categorization (Artist, Copyright, Character, Meta, General).
 - **Numbered Pagination**: jump directly to **Page 1**, neighboring pages, or the **Last page**.
 - **Local Blacklist** automatically applied across all grids, random picks, and auto-scroll modes.
 

@@ -229,6 +229,10 @@ const EN = {
   wm_applying: "Processing {done}/{total}...",
   wm_done_notice: "Done! Watermarked {processed} image(s) in {sec}s{failed}.",
   wm_open_output: "Open Output Folder",
+  source_label_filter: "Source",
+  booru_keys_title: "Additional Booru API Keys (Optional)",
+  booru_keys_desc: "Danbooru & Safebooru work without keys. Add a free Gelbooru API key to browse Gelbooru, or a Danbooru key to search >2 tags.",
+  booru_keys_saved: "Booru API keys saved!",
 } as const;
 
 export type I18nKey = keyof typeof EN;
@@ -452,6 +456,10 @@ const DICT: Record<Lang, Partial<DictMap>> = {
     wm_applying: "Traitement {done}/{total}...",
     wm_done_notice: "Terminé ! {processed} image(s) convertie(s) en {sec}s{failed}.",
     wm_open_output: "Ouvrir le dossier",
+    source_label_filter: "Source",
+    booru_keys_title: "Clés API Booru supplémentaires (Optionnel)",
+    booru_keys_desc: "Danbooru et Safebooru marchent sans clé. Ajoute une clé gratuite Gelbooru pour activer Gelbooru, ou une clé Danbooru pour chercher + de 2 tags.",
+    booru_keys_saved: "Clés API Booru enregistrées !",
   },
   ja: {
     checking_auth: "API接続を確認中...",
