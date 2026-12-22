@@ -1,12 +1,13 @@
 <div align="center">
   <img src="docs/screenshots/logo.png" alt="Rust 34 Logo" width="110" />
   <h1>Rust 34</h1>
-  <p><strong>A fast, local-first Rule34 client built with Rust &amp; Tauri v2 — for Desktop (with local ONNX WD14 AI auto-tagging) and Mobile (iOS &amp; Android).</strong></p>
+  <p><strong>A fast, local-first Multi-Booru client (Rule34, Danbooru, Safebooru, Gelbooru) built with Rust &amp; Tauri v2 — for Desktop (with local ONNX WD14 AI auto-tagging &amp; Watermark Generator) and Mobile (iOS &amp; Android).</strong></p>
 
   <p>
     <img src="https://img.shields.io/badge/Rust-Backend-orange?logo=rust" alt="Rust" />
     <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri" alt="Tauri v2" />
-    <img src="https://img.shields.io/badge/ONNX-WD14%20Local%20AI-926dff" alt="WD14 ONNX" />
+    <img src="https://img.shields.io/badge/Sources-Rule34%20%7C%20Danbooru%20%7C%20Safebooru%20%7C%20Gelbooru-926dff" alt="Multi-Booru" />
+    <img src="https://img.shields.io/badge/ONNX-WD14%20Local%20AI-6c47ff" alt="WD14 ONNX" />
     <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-blueviolet" alt="Cross-platform" />
   </p>
 </div>
@@ -64,9 +65,9 @@
 - **Local Blacklist** automatically applied across all grids, random picks, and auto-scroll modes.
 
 ### Collections & Serverless Sharing
-- **Per-account local collections** (`collections_<user_id>.json`) — create, rename, and delete custom collections with cover thumbnails and post counters.
+- **Per-account local collections** (`collections_<user_id>.json`) — create, rename, and delete custom collections with cover thumbnails, post counters, and **source-aware deduplication** across Rule34, Danbooru, Safebooru, and Gelbooru.
 - **Collection Auto-Scroll**: launch sequential looping or random slideshow strictly inside any collection.
-- **Batch Download All**: download every post in a collection concurrently into `Downloads/Rust-34/<Collection>/` with a live progress bar (automatically skips already-downloaded files).
+- **Batch Download All**: download every post in a collection concurrently into `Downloads/Rust-34/<Collection>/` with source-prefixed filenames (`r34_`, `danbooru_`, `safebooru_`, `gelbooru_`) and a live progress bar (automatically skips already-downloaded files).
 - **Offline Share & Import (`R34C2-...`)**: share any collection as a compact `deflate-raw` compressed code with **zero server** and **zero personal account data** — paste it in **Import** on another PC, iPhone, or Android device to recreate the collection automatically.
 
 ### Native Media Viewer (Desktop & Mobile)
@@ -104,6 +105,7 @@
 - **Themes**: `System` (follows OS Dark/Light mode in real time), `Dark`, and `Light`.
 - **6 Accent Colors**: Purple *(default)*, Pink, Green, Blue, Amber, Red — synced live across windows.
 - **9 UI Languages** *(tags and technical terms stay in English)*: English *(default)*, Français, 日本語, 中文 (简体), 한국어, Español, Deutsch, Português, Русский.
+- **Additional Booru API Keys (Optional)**: Danbooru & Safebooru work out of the box with no API key; optionally add a free **Gelbooru** API key (auto-splits `&api_key=...&user_id=...`) or a **Danbooru** login/API key for >2-tag queries.
 - **Local Folders & Diagnostics**: One-click open for `Downloads/Rust-34` and `WD14 models` folders, **Copy System Info** (never includes API keys), direct **Report a Bug** button, and automatic + on-demand **GitHub Releases update checker**.
 
 ---
